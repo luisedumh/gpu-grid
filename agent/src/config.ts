@@ -14,4 +14,6 @@ export const config = {
   maxImageBytes: Number(process.env.MAX_IMAGE_GB || 10) * 1024 ** 3,
   /** Docker jobs: longest time to download an image (PULL_TIMEOUT_SECONDS, 10 minutes by default). */
   pullTimeoutMs: Number(process.env.PULL_TIMEOUT_SECONDS || 600) * 1000,
+  /** If the backend sends nothing for this long (no ping), reconnect (SERVER_TIMEOUT_SECONDS, 45 s). */
+  serverTimeoutMs: Number(process.env.SERVER_TIMEOUT_SECONDS || 45) * 1000,
 };
