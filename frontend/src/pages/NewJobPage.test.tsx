@@ -107,6 +107,40 @@ describe('NewJobPage: CUDA project', () => {
   });
 });
 
+describe('NewJobPage: console', () => {
+  it('clears the output of the last job when the next Run is not valid', async () => {
+    // The backend answers that the job was created and has already finished
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? new Response(JSON.stringify({ id: 'job-1', status: 'PENDING', createdAt: '' }), {
+            status: 201,
+          })
+        : new Response(
+            JSON.stringify(makeJob({ status: 'COMPLETED', stdout: 'c[0] = 3.0', exitCode: 0 })),
+            { status: 200 },
+          ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    renderWithProviders(<NewJobPage />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText(/c\[0\] = 3\.0/)).toBeInTheDocument();
+
+    // Now the project has no .cu file and Run is pressed again
+    await userEvent.click(screen.getByRole('button', { name: 'Rename vector_add.cu' }));
+    const input = screen.getByLabelText('New name for vector_add.cu');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'notes.txt{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^The project needs at least one \.cu file$/,
+    );
+    expect(screen.queryByText(/c\[0\] = 3\.0/)).not.toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+});
+
 describe('NewJobPage: Docker image', () => {
   it('sends a published image with its command', async () => {
     const fetch = fakeBackend();
