@@ -41,16 +41,20 @@ export function attachAgentServer(server: Server, options: AgentServerOptions) {
 
   function handleConnection(ws: WebSocket) {
     let agentId: string | null = null;
+    let agentName = 'unknown';
     let alive = true;
 
     const send = (message: ServerMessage) => ws.send(JSON.stringify(message));
 
-    // Heartbeat: ping regularly; an agent that misses a pong is considered dead
+    // Heartbeat: ping regularly; an agent that misses a pong is considered dead.
+    // This detects machines that hang or lose the network without closing the
+    // connection: their job goes back to the queue (see the 'close' handler).
     ws.on('pong', () => {
       alive = true;
     });
     const heartbeat = setInterval(() => {
       if (!alive) {
+        console.log(`Agent ${agentName} stopped answering: disconnecting it`);
         ws.terminate();
         return;
       }
@@ -68,6 +72,7 @@ export function attachAgentServer(server: Server, options: AgentServerOptions) {
       if (message.type === 'hello') {
         if (agentId) return;
         agentId = randomUUID();
+        agentName = message.name;
         send({ type: 'welcome', agentId });
         options.scheduler.addAgent({ id: agentId, name: message.name, gpus: message.gpus, send });
         console.log(`Agent connected: ${message.name} (${message.gpus.length} GPU)`);
@@ -85,7 +90,7 @@ export function attachAgentServer(server: Server, options: AgentServerOptions) {
     ws.on('close', () => {
       clearInterval(heartbeat);
       if (agentId) {
-        console.log(`Agent disconnected: ${agentId}`);
+        console.log(`Agent disconnected: ${agentName}`);
         options.scheduler
           .removeAgent(agentId)
           .catch((err) => console.error('Could not release agent job:', err));
