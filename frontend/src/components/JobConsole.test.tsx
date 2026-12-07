@@ -25,6 +25,17 @@ describe('JobConsole', () => {
     expect(screen.getByText('name: Too long')).toHaveClass('text-red-400');
   });
 
+  it('shows a warning on its own line, apart from the output of the job', () => {
+    renderConsole(
+      makeJob({ status: 'COMPLETED', stdout: 'c[0] = 3.0' }),
+      'The project needs at least one .cu file',
+    );
+
+    const warning = screen.getByRole('alert');
+    expect(warning).toHaveTextContent(/^The project needs at least one \.cu file$/);
+    expect(warning).toHaveClass('block');
+  });
+
   it('shows the compiler errors in red when the code does not compile', () => {
     const output = 'program.cu(5): error: identifier "x" is undefined';
     renderConsole(makeJob({ status: 'COMPILE_FAILED', compilerOutput: output }));

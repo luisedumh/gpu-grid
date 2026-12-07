@@ -185,6 +185,8 @@ export function NewJobPage() {
     setSubmitError(null);
     const problem = validate();
     if (problem) {
+      // The console is cleared so the warning is not mixed with the output of the last job
+      setJobId(null);
       setSubmitError(problem);
       return;
     }
@@ -193,6 +195,7 @@ export function NewJobPage() {
       const created = await send();
       setJobId(created.id);
     } catch (err) {
+      setJobId(null);
       setSubmitError(describeError(err));
     } finally {
       setSubmitting(false);
