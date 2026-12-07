@@ -29,6 +29,8 @@ const MAX_OUTPUT_CHARS = 1_000_000;
 /**
  * Arguments for `docker run`: a short-lived container with GPU access,
  * no network, a read-only mount and resource limits.
+ * --quiet hides Docker's download messages ("Pulling from…", "Download complete"),
+ * which would otherwise reach the client's console the first time an image is used.
  * Kept apart from runBinary so the tests can check them without Docker.
  */
 export function dockerRunArgs(options: RunOptions, containerName: string, user: string): string[] {
@@ -37,6 +39,7 @@ export function dockerRunArgs(options: RunOptions, containerName: string, user: 
     '--rm',
     '--name',
     containerName,
+    '--quiet',
     '--gpus',
     'all',
     '--network',
