@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { compileJob, recoverPendingJobs } from './compiler/compile-job.js';
 import { CompileQueue } from './compiler/compile-queue.js';
 import { createDockerCompiler } from './compiler/docker-compiler.js';
+import { attachRealtimeServer } from './realtime/realtime-server.js';
 import { recoverRunningJobs } from './services/execution.service.js';
 
 if (!config.agentToken) {
@@ -51,6 +52,9 @@ const server = app.listen(config.port, () => {
 });
 
 attachAgentServer(server, { token: config.agentToken, scheduler });
+
+// Browsers receive the changes of their jobs in real time (Socket.IO)
+attachRealtimeServer(server);
 
 // Safety net: try to dispatch regularly in case an event was missed
 setInterval(() => void scheduler.dispatch(), 10_000);

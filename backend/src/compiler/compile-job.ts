@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { jobChanged } from '../lib/job-events.js';
 import { prisma } from '../lib/prisma.js';
 import { cleanProjectPath } from '../schemas/jobs.schema.js';
 import { jobFiles } from '../services/jobs.service.js';
@@ -21,6 +22,7 @@ export async function compileJob(jobId: string, deps: CompileDeps): Promise<void
     data: { status: 'COMPILING' },
   });
   if (claimed.count === 0) return;
+  jobChanged(jobId, 'COMPILING');
 
   const job = await prisma.job.findUniqueOrThrow({
     where: { id: jobId },
@@ -41,6 +43,7 @@ export async function compileJob(jobId: string, deps: CompileDeps): Promise<void
         binaryPath: path.join(workDir, BINARY_FILE),
       },
     });
+    jobChanged(jobId, 'QUEUED');
   } else {
     const message = result.timedOut ? 'Compilation exceeded the time limit.' : '';
     await prisma.job.update({
@@ -51,6 +54,7 @@ export async function compileJob(jobId: string, deps: CompileDeps): Promise<void
         finishedAt: new Date(),
       },
     });
+    jobChanged(jobId, 'COMPILE_FAILED');
   }
 }
 
