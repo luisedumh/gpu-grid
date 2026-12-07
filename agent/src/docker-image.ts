@@ -20,6 +20,7 @@ export interface ImageRunOptions {
  * and more, because we did not build this image: no network, read-only file system
  * (only a small /tmp where nothing can be executed), no capabilities, no way to gain
  * privileges, an unprivileged user, and limits of memory and processes.
+ * --quiet: Docker's download messages never reach the client's console.
  */
 export function imageRunArgs(options: ImageRunOptions, containerName: string, user: string) {
   const args = [
@@ -27,6 +28,7 @@ export function imageRunArgs(options: ImageRunOptions, containerName: string, us
     '--rm',
     '--name',
     containerName,
+    '--quiet',
     '--gpus',
     'all',
     '--network',

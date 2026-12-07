@@ -40,6 +40,12 @@ describe('dockerRunArgs', () => {
     assert.deepEqual(args.slice(-2), ['ubuntu:24.04', '/work/program']);
   });
 
+  it("hides Docker's download messages from the output", () => {
+    // Options of docker run must go before the image, or they would reach the program
+    assert.ok(args.includes('--quiet'));
+    assert.ok(args.indexOf('--quiet') < args.indexOf('ubuntu:24.04'));
+  });
+
   it('can use another image', () => {
     const custom = dockerRunArgs({ ...options, image: 'debian:13' }, 'c', '1000:1000');
     assert.equal(custom.at(-2), 'debian:13');
