@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import type { Request, Response } from 'express';
 import type { SessionUser } from '../auth/session.js';
 import { HttpError } from '../lib/http-error.js';
+import { jobChanged } from '../lib/job-events.js';
 import {
   createJobSchema,
   dockerArchiveJobSchema,
@@ -30,6 +31,7 @@ export function createJobsController(deps: JobsDeps) {
     async create(req: Request, res: Response) {
       const input = createJobSchema.parse(req.body);
       const job = await jobsService.createJob(input, viewer(req).id);
+      jobChanged(job.id, job.status);
       if (input.kind === 'DOCKER') deps.onJobQueued?.(job.id);
       else deps.onJobCreated?.(job.id);
       res.status(201).location(`/api/jobs/${job.id}`).json(job);
@@ -51,6 +53,7 @@ export function createJobsController(deps: JobsDeps) {
           { path: file.path, originalName: file.originalname.slice(0, 255) },
           viewer(req).id,
         );
+        jobChanged(job.id, job.status);
         deps.onJobQueued?.(job.id);
         res.status(201).location(`/api/jobs/${job.id}`).json(job);
       } catch (err) {

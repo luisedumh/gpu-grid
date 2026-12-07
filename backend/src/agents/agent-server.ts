@@ -25,6 +25,8 @@ export function attachAgentServer(server: Server, options: AgentServerOptions) {
 
   server.on('upgrade', (req, socket, head) => {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+    // The browsers' real-time connection (Socket.IO) handles its own upgrades
+    if (pathname.startsWith('/socket.io/')) return;
     if (pathname !== AGENT_WS_PATH) {
       socket.destroy();
       return;

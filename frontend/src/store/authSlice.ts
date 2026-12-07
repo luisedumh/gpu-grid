@@ -2,6 +2,7 @@ import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import * as authApi from '../api/auth.ts';
 import type { RegisterData, User } from '../api/auth.ts';
 import { ApiError } from '../api/http.ts';
+import { resetRealtime } from '../realtime/socket.ts';
 
 /** An error answered by the backend, with the problems of each field (if any). */
 export interface AuthError {
@@ -42,7 +43,9 @@ export const login = createAsyncThunk<
   { rejectValue: AuthError }
 >('auth/login', async ({ email, password }, { rejectWithValue }) => {
   try {
-    return await authApi.login(email, password);
+    const user = await authApi.login(email, password);
+    resetRealtime(); // reconnect with the new session
+    return user;
   } catch (err) {
     return rejectWithValue(toAuthError(err));
   }
@@ -53,7 +56,9 @@ export const register = createAsyncThunk<User, RegisterData, { rejectValue: Auth
   'auth/register',
   async (data, { rejectWithValue }) => {
     try {
-      return await authApi.register(data);
+      const user = await authApi.register(data);
+      resetRealtime(); // reconnect with the new session
+      return user;
     } catch (err) {
       return rejectWithValue(toAuthError(err));
     }
@@ -61,7 +66,10 @@ export const register = createAsyncThunk<User, RegisterData, { rejectValue: Auth
 );
 
 /** Action: logs out (the backend removes the session cookie). */
-export const logout = createAsyncThunk('auth/logout', () => authApi.logout());
+export const logout = createAsyncThunk('auth/logout', async () => {
+  await authApi.logout();
+  resetRealtime();
+});
 
 /** Reducer: computes the new session state for each action. */
 const authSlice = createSlice({

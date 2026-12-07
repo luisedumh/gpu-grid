@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FINAL_STATUSES, getJob, type Job } from '../api/jobs.ts';
+import { onReconnect, subscribeToJobs } from '../realtime/socket.ts';
 
 interface Snapshot {
   jobId: string;
@@ -8,8 +9,14 @@ interface Snapshot {
 }
 
 /**
- * Follows a job until it reaches a final state, asking the backend every second.
- * (Later we will replace polling with real-time updates over WebSocket.)
+ * In case a change is missed (connection lost), the job is also checked now and then.
+ * The real-time updates are what make the page change at once.
+ */
+export const SAFETY_REFRESH_MS = 15_000;
+
+/**
+ * Follows a job until it reaches a final state. The backend announces every change of
+ * the job in real time (Socket.IO); when one arrives, the job is fetched again.
  */
 export function useJob(jobId: string | null) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -17,14 +24,14 @@ export function useJob(jobId: string | null) {
   useEffect(() => {
     if (!jobId) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let finished = false;
 
-    const poll = async () => {
+    const load = async () => {
       try {
         const job = await getJob(jobId);
         if (cancelled) return;
+        finished = FINAL_STATUSES.includes(job.status);
         setSnapshot({ jobId, job, error: null });
-        if (FINAL_STATUSES.includes(job.status)) return;
       } catch (err) {
         if (cancelled) return;
         setSnapshot((prev) => ({
@@ -33,15 +40,23 @@ export function useJob(jobId: string | null) {
           error: (err as Error).message,
         }));
       }
-      timer = setTimeout(poll, 1000);
     };
 
-    void poll();
+    void load();
+    const stopUpdates = subscribeToJobs((update) => {
+      if (update.id === jobId) void load();
+    });
+    const stopReconnect = onReconnect(() => void load());
+    const timer = setInterval(() => {
+      if (!finished) void load();
+    }, SAFETY_REFRESH_MS);
 
-    // Stop polling if the job changes or the page is left
+    // Stop following if the job changes or the page is left
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      stopUpdates();
+      stopReconnect();
+      clearInterval(timer);
     };
   }, [jobId]);
 
