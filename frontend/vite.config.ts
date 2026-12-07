@@ -11,6 +11,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3000',
       '/ws': { target: 'ws://localhost:3000', ws: true },
+      // Real-time job updates for the browser (Socket.IO)
+      '/socket.io': { target: 'http://localhost:3000', ws: true },
     },
   },
 });
