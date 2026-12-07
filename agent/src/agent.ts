@@ -6,6 +6,7 @@ import { readGpuInfo } from './gpu-info.js';
 import type { AgentMessage, ServerMessage } from './protocol.js';
 import { runJob, type JobDeps, type JobMessage } from './run-job.js';
 import { runBinary } from './runner.js';
+import { watchServer } from './server-watchdog.js';
 import { SIMULATED_GPU, simulateBinary, simulatedDockerImages } from './simulator.js';
 
 if (!config.token) {
@@ -33,6 +34,11 @@ function connect() {
     headers: { Authorization: `Bearer ${config.token}` },
   });
   const send = (message: AgentMessage) => ws.send(JSON.stringify(message));
+
+  // The backend pings every 15 s: if it goes silent, drop the connection and reconnect
+  watchServer(ws, config.serverTimeoutMs, () =>
+    console.log(`No news from the backend for ${config.serverTimeoutMs / 1000} s.`),
+  );
 
   ws.on('open', async () => {
     reconnectAttempts = 0;
