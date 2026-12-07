@@ -33,7 +33,12 @@ export function JobConsole({ job, error }: JobConsoleProps) {
         </span>
       </div>
       <pre className="flex-1 overflow-auto bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
-        {error && <span className="text-red-400">{error}</span>}
+        {/* A block of its own: a warning never shares a line with other output */}
+        {error && (
+          <span role="alert" className="block text-red-400">
+            {error}
+          </span>
+        )}
         {!job && !error && (
           <span className="text-slate-500">Press Run to compile and execute your program.</span>
         )}
