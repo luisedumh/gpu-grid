@@ -1,0 +1,12 @@
+# Only the sources go into the images: dependencies and builds are made inside
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/*.log
+backend/data
+backend/src/generated
+deploy/.env
+e2e
+.git
+.github

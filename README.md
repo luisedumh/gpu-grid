@@ -29,6 +29,15 @@ Useful commands:
 
 - `frontend/` — web interface (React, TypeScript, Vite, Tailwind)
 
+## Deployment
+
+The whole platform (database, backend and Nginx) runs on one machine with Docker Compose:
+
+    bash deploy/setup.sh
+    docker compose -f deploy/docker-compose.yml up -d --build
+
+See [deploy/README.md](deploy/README.md).
+
 ## Continuous integration
 
 Every push and every pull request runs `.github/workflows/ci.yml` in GitHub Actions, in two phases:
