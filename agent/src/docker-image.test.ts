@@ -35,6 +35,11 @@ describe('imageRunArgs', () => {
     assert.equal(valueOf(args, '--pids-limit'), '256');
   });
 
+  it("hides Docker's download messages from the output", () => {
+    assert.ok(args.includes('--quiet'));
+    assert.ok(args.indexOf('--quiet') < args.indexOf('my-model:1.0'));
+  });
+
   it('runs the command with sh -c after the image', () => {
     assert.equal(valueOf(args, '--entrypoint'), 'sh');
     assert.deepEqual(args.slice(-3), ['my-model:1.0', '-c', 'python train.py']);
