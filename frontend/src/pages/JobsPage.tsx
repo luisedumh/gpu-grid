@@ -9,10 +9,13 @@ import { PageHeader } from '../components/PageHeader.tsx';
 import { StatCard } from '../components/StatCard.tsx';
 import { formatDuration, formatRelativeTime } from '../lib/format.ts';
 import { useAppDispatch, useAppSelector } from '../store/hooks.ts';
+import { onReconnect, subscribeToJobs } from '../realtime/socket.ts';
 import { fetchJobs, filterChanged } from '../store/jobsSlice.ts';
 
-/** How often the list is refreshed, so states keep moving. */
-const REFRESH_MS = 3000;
+/** Safety refresh in case a real-time update is missed (connection lost). */
+const SAFETY_REFRESH_MS = 30_000;
+/** Several changes that arrive together (e.g. compiled and queued) trigger a single reload. */
+const UPDATE_DELAY_MS = 200;
 
 export function JobsPage() {
   // The selected job lives in the URL (/jobs/<id>), so a job can be shared or bookmarked
@@ -23,11 +26,24 @@ export function JobsPage() {
   const { items: jobs, counts, filter, status, error } = useAppSelector((state) => state.jobs);
   const user = useAppSelector((state) => state.auth.user);
 
-  // Load the jobs when the page opens or the filter changes, and refresh them every few seconds
+  // Load the jobs when the page opens or the filter changes, and again each time
+  // the backend announces in real time that one of them has changed
   useEffect(() => {
-    dispatch(fetchJobs(filter));
-    const timer = setInterval(() => dispatch(fetchJobs(filter)), REFRESH_MS);
-    return () => clearInterval(timer);
+    const reload = () => dispatch(fetchJobs(filter));
+    reload();
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const stopUpdates = subscribeToJobs(() => {
+      clearTimeout(pending);
+      pending = setTimeout(reload, UPDATE_DELAY_MS);
+    });
+    const stopReconnect = onReconnect(reload);
+    const timer = setInterval(reload, SAFETY_REFRESH_MS);
+    return () => {
+      stopUpdates();
+      stopReconnect();
+      clearTimeout(pending);
+      clearInterval(timer);
+    };
   }, [dispatch, filter]);
 
   const sum = (...statuses: JobStatus[]) =>

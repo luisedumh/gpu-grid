@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises';
+import { jobChanged } from '../lib/job-events.js';
 import { prisma } from '../lib/prisma.js';
 import type { JobResult } from '../agents/protocol.js';
 
@@ -24,6 +25,7 @@ export async function claimNextJob() {
       data: { status: 'RUNNING', startedAt: new Date(), attempts: { increment: 1 } },
     });
     if (claimed.count === 1) {
+      jobChanged(next.id, 'RUNNING');
       return prisma.job.findUniqueOrThrow({
         where: { id: next.id },
         select: {
@@ -44,7 +46,7 @@ export async function claimNextJob() {
 export async function saveResult(jobId: string, result: JobResult) {
   const status = result.timedOut ? 'TIMED_OUT' : result.exitCode === 0 ? 'COMPLETED' : 'FAILED';
 
-  await prisma.job.updateMany({
+  const saved = await prisma.job.updateMany({
     // Only a RUNNING job can finish; late or duplicated results are ignored
     where: { id: jobId, status: 'RUNNING' },
     data: {
@@ -56,6 +58,7 @@ export async function saveResult(jobId: string, result: JobResult) {
       finishedAt: new Date(),
     },
   });
+  if (saved.count === 1) jobChanged(jobId, status);
   await deleteImageArchive(jobId);
 }
 
@@ -77,7 +80,7 @@ export async function releaseJob(jobId: string, reason: string) {
   if (!job) return;
 
   if (job.attempts >= MAX_ATTEMPTS) {
-    await prisma.job.updateMany({
+    const failed = await prisma.job.updateMany({
       where: { id: jobId, status: 'RUNNING' },
       data: {
         status: 'FAILED',
@@ -85,12 +88,14 @@ export async function releaseJob(jobId: string, reason: string) {
         finishedAt: new Date(),
       },
     });
+    if (failed.count === 1) jobChanged(jobId, 'FAILED');
     await deleteImageArchive(jobId);
   } else {
-    await prisma.job.updateMany({
+    const requeued = await prisma.job.updateMany({
       where: { id: jobId, status: 'RUNNING' },
       data: { status: 'QUEUED', startedAt: null },
     });
+    if (requeued.count === 1) jobChanged(jobId, 'QUEUED');
   }
 }
 
