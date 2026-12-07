@@ -1,0 +1,73 @@
+# Production deployment of GPU Grid on one machine: database, backend and web server.
+# Prepare the machine once with `bash deploy/setup.sh`, then, from the repository root:
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# The secrets and settings are read from deploy/.env (created by setup.sh).
+
+name: gpugrid
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gpugrid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/setup.sh first}
+      POSTGRES_DB: gpugrid
+    # No published port: only the backend reaches the database
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gpugrid -d gpugrid']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/backend.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Runs as the user of this machine, in the group that may use Docker
+    user: '${HOST_UID:?run deploy/setup.sh first}:${HOST_GID}'
+    group_add:
+      - '${DOCKER_GID}'
+    environment:
+      DATABASE_URL: postgresql://gpugrid:${POSTGRES_PASSWORD}@postgres:5432/gpugrid?schema=public
+      AGENT_TOKEN: ${AGENT_TOKEN:?run deploy/setup.sh first}
+      JWT_SECRET: ${JWT_SECRET:?run deploy/setup.sh first}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      JOBS_DIR: ${GPUGRID_DATA}/jobs
+      UPLOADS_DIR: ${GPUGRID_DATA}/uploads
+      COMPILER_IMAGE: gpugrid-compiler
+    volumes:
+      # The backend compiles each job with nvcc in a container of this machine's Docker...
+      - /var/run/docker.sock:/var/run/docker.sock
+      # ...which mounts the job folder by its path, so it must be the same inside and outside
+      - ${GPUGRID_DATA:?run deploy/setup.sh first}:${GPUGRID_DATA}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - '${HTTP_PORT:-80}:80'
+
+volumes:
+  postgres-data:
