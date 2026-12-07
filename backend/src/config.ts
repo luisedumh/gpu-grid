@@ -17,6 +17,17 @@ export const config = {
   agentToken: process.env.AGENT_TOKEN ?? '',
   /** Secret used to sign session tokens (JWT). Anyone who knows it can forge sessions. */
   jwtSecret: process.env.JWT_SECRET ?? '',
-  /** Send cookies only over HTTPS (enable in production). */
-  secureCookies: process.env.NODE_ENV === 'production',
+  /**
+   * Send the session cookie only over HTTPS. On by default in production; a deployment
+   * served over plain HTTP (e.g. on the local network) sets SECURE_COOKIES=false.
+   */
+  secureCookies: secureCookiesFrom(process.env),
 };
+
+/** SECURE_COOKIES=true/false decides; without it, only production uses secure cookies. */
+export function secureCookiesFrom(env: NodeJS.ProcessEnv): boolean {
+  const value = env.SECURE_COOKIES?.trim().toLowerCase();
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  return env.NODE_ENV === 'production';
+}
