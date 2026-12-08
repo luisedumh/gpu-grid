@@ -9,7 +9,9 @@ import { Scheduler } from '../src/agents/scheduler.js';
 import { createApp } from '../src/app.js';
 import { jobChanged } from '../src/lib/job-events.js';
 import { prisma } from '../src/lib/prisma.js';
+import { agentsChanged } from '../src/lib/agent-events.js';
 import {
+  AGENTS_UPDATED,
   attachRealtimeServer,
   JOB_UPDATED,
   type JobUpdate,
@@ -63,7 +65,7 @@ async function browser(cookie?: string) {
 }
 
 /** A logged-in user and their browser. */
-async function loggedInBrowser(role: 'CLIENT' | 'ADMIN' = 'CLIENT') {
+async function loggedInBrowser(role: 'CLIENT' | 'PROVIDER' | 'ADMIN' = 'CLIENT') {
   const user = await createUser(role);
   const cookie = await sessionCookie(user);
   return { user, cookie, ...(await browser(cookie)) };
@@ -147,5 +149,23 @@ describe('real-time job updates', () => {
     await pause(1200);
     expect(ws.readyState).toBe(WebSocket.OPEN);
     ws.terminate();
+  });
+});
+
+describe('provider machines', () => {
+  it('tells providers and administrators when the machines change, but not clients', async () => {
+    const provider = await loggedInBrowser('PROVIDER');
+    const admin = await loggedInBrowser('ADMIN');
+    const client = await loggedInBrowser('CLIENT');
+    const received = { provider: 0, admin: 0, client: 0 };
+    provider.socket.on(AGENTS_UPDATED, () => received.provider++);
+    admin.socket.on(AGENTS_UPDATED, () => received.admin++);
+    client.socket.on(AGENTS_UPDATED, () => received.client++);
+
+    agentsChanged();
+
+    await waitFor(() => received.provider === 1 && received.admin === 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(received.client).toBe(0);
   });
 });
