@@ -34,6 +34,20 @@ import {
 const TIMEOUT_OPTIONS = [10, 30, 60, 120, 300];
 const FIRST_FILE = 'vector_add.cu';
 
+/** Warning about the uploaded files that were left out, e.g. "Skipped 2 file(s)...: a.png, b.pdf". */
+function skippedNotice(skipped: string[]) {
+  if (skipped.length === 0) return null;
+  const names = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? '…' : '');
+  return `Skipped ${skipped.length} file(s) that are not source code: ${names}`;
+}
+
+/** Text of a time limit in the list: "30 seconds", "1 minute", "5 minutes". */
+function formatTimeout(seconds: number) {
+  if (seconds < 60) return `${seconds} seconds`;
+  const minutes = seconds / 60;
+  return `${minutes} minute${minutes > 1 ? 's' : ''}`;
+}
+
 export function NewJobPage() {
   const [kind, setKind] = useState<JobKind>('CUDA');
 
@@ -134,11 +148,7 @@ export function NewJobPage() {
     setTabs(replace ? [first] : (prev) => (prev.includes(first) ? prev : [...prev, first]));
     setActive(first);
     if (jobName) setName(jobName);
-    setNotice(
-      skipped.length > 0
-        ? `Skipped ${skipped.length} file(s) that are not source code: ${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? '…' : ''}`
-        : null,
-    );
+    setNotice(skippedNotice(skipped));
   }
 
   async function uploadFiles(list: FileList) {
@@ -315,9 +325,7 @@ export function NewJobPage() {
             >
               {TIMEOUT_OPTIONS.map((seconds) => (
                 <option key={seconds} value={seconds}>
-                  {seconds < 60
-                    ? `${seconds} seconds`
-                    : `${seconds / 60} minute${seconds > 60 ? 's' : ''}`}
+                  {formatTimeout(seconds)}
                 </option>
               ))}
             </select>

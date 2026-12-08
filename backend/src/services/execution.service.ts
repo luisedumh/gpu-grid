@@ -48,9 +48,15 @@ export async function claimNextJob(machine?: Machine) {
   return null;
 }
 
+/** Final state of a job from what the provider reported. */
+function finalStatus(result: JobResult) {
+  if (result.timedOut) return 'TIMED_OUT';
+  return result.exitCode === 0 ? 'COMPLETED' : 'FAILED';
+}
+
 /** Stores what the provider reported and moves the job to its final state. */
 export async function saveResult(jobId: string, result: JobResult) {
-  const status = result.timedOut ? 'TIMED_OUT' : result.exitCode === 0 ? 'COMPLETED' : 'FAILED';
+  const status = finalStatus(result);
 
   const saved = await prisma.job.updateMany({
     // Only a RUNNING job can finish; late or duplicated results are ignored

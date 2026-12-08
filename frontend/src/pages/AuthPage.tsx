@@ -5,19 +5,18 @@ import { homePathFor } from '../auth/roles.ts';
 import { BrandMark } from '../components/BrandMark.tsx';
 import { login, register } from '../store/authSlice.ts';
 import { useAppDispatch, useAppSelector } from '../store/hooks.ts';
+import { looksLikeEmail } from '../lib/email.ts';
 
 type Mode = 'login' | 'register';
 type AccountType = 'CLIENT' | 'PROVIDER';
 type Field = 'name' | 'email' | 'password';
 type FieldErrors = Partial<Record<Field, string>>;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /** Checks the form in the browser, with the same rules as the backend. */
 function validate(mode: Mode, name: string, email: string, password: string): FieldErrors {
   const errors: FieldErrors = {};
   if (mode === 'register' && name.trim() === '') errors.name = 'Enter your name';
-  if (!EMAIL_PATTERN.test(email.trim())) errors.email = 'Enter a valid email address';
+  if (!looksLikeEmail(email.trim())) errors.email = 'Enter a valid email address';
   if (mode === 'register' && password.length < 8) errors.password = 'Use at least 8 characters';
   if (mode === 'login' && password === '') errors.password = 'Enter your password';
   return errors;

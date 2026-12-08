@@ -33,6 +33,12 @@ interface FileExplorerProps {
   disabled?: boolean;
 }
 
+/** Icon of a file or folder in the tree. */
+function nodeIcon(node: TreeNode, open: boolean) {
+  if (node.kind === 'folder') return open ? FolderOpen : Folder;
+  return node.name.endsWith('.md') || node.name.endsWith('.txt') ? FileText : FileCode2;
+}
+
 /** Project tree on the left of the editor, like the explorer of VS Code. */
 export function FileExplorer({
   paths,
@@ -105,13 +111,8 @@ export function FileExplorer({
     const isFolder = node.kind === 'folder';
     const open = isFolder && !collapsed.has(node.path);
     const active = node.path === activePath;
-    const Icon = isFolder
-      ? open
-        ? FolderOpen
-        : Folder
-      : node.name.endsWith('.md') || node.name.endsWith('.txt')
-        ? FileText
-        : FileCode2;
+    const Icon = nodeIcon(node, open);
+    const Chevron = open ? ChevronDown : ChevronRight;
 
     return (
       <li key={node.path}>
@@ -128,11 +129,7 @@ export function FileExplorer({
             title={node.path}
           >
             {isFolder ? (
-              open ? (
-                <ChevronDown className="size-3.5 shrink-0 text-slate-500" />
-              ) : (
-                <ChevronRight className="size-3.5 shrink-0 text-slate-500" />
-              )
+              <Chevron className="size-3.5 shrink-0 text-slate-500" />
             ) : (
               <span className="w-3.5 shrink-0" />
             )}

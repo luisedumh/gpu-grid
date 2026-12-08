@@ -206,6 +206,8 @@ describe('job execution', () => {
     );
 
     await waitFor(async () => (await jobStatus(failing.id)) === 'TIMED_OUT');
+    const saved = await prisma.job.findUniqueOrThrow({ where: { id: failing.id } });
+    expect(saved).toMatchObject({ status: 'TIMED_OUT', exitCode: 137, durationMs: 5000 });
   });
 
   it('protects binary downloads with the agent token', async () => {

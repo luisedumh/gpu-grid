@@ -154,8 +154,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** What the backend answers when a job is created. */
+export type CreatedJob = Pick<Job, 'id' | 'status' | 'createdAt'>;
+
 export function createJob(job: NewJob) {
-  return request<Pick<Job, 'id' | 'status' | 'createdAt'>>('/api/jobs', {
+  return request<CreatedJob>('/api/jobs', {
     method: 'POST',
     body: JSON.stringify(job),
   });
@@ -166,7 +169,7 @@ export function createJob(job: NewJob) {
  * program of a job. The command is a new job, which goes straight to the queue.
  */
 export function runCommand(jobId: string, command: string) {
-  return request<Pick<Job, 'id' | 'status' | 'createdAt'>>(`/api/jobs/${jobId}/commands`, {
+  return request<CreatedJob>(`/api/jobs/${jobId}/commands`, {
     method: 'POST',
     body: JSON.stringify({ command }),
   });
@@ -185,7 +188,7 @@ export function getJob(id: string) {
 }
 
 export function createDockerJob(job: NewDockerJob) {
-  return request<Pick<Job, 'id' | 'status' | 'createdAt'>>('/api/jobs', {
+  return request<CreatedJob>('/api/jobs', {
     method: 'POST',
     body: JSON.stringify({ kind: 'DOCKER', ...job }),
   });
@@ -199,7 +202,7 @@ export function createDockerJob(job: NewDockerJob) {
 export function uploadDockerArchive(
   job: NewDockerArchiveJob,
   onProgress: (fraction: number) => void,
-): Promise<Pick<Job, 'id' | 'status' | 'createdAt'>> {
+): Promise<CreatedJob> {
   const form = new FormData();
   form.append('name', job.name);
   form.append('timeoutSeconds', String(job.timeoutSeconds));
