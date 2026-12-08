@@ -80,17 +80,46 @@ jobs:
           npx prisma generate
           npm run test:unit
 
-      - name: Frontend unit tests
+      # Both write coverage/lcov.info, the report that goes to Codecov
+      - name: Frontend unit tests with coverage
         working-directory: frontend
         run: |
           npm ci
-          npm test
+          npm run test:coverage
 
-      - name: Agent unit tests
+      - name: Agent unit tests with coverage
         working-directory: agent
         run: |
           npm ci
-          npm test
+          npm run test:coverage
+
+      - name: Upload frontend coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: frontend/coverage/lcov.info
+          disable_search: true
+          flags: frontend
+          name: frontend
+
+      - name: Upload agent coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: agent/coverage/lcov.info
+          disable_search: true
+          flags: agent
+          name: agent
+
+      # The reports are kept for the summary of the run (and, later, for SonarCloud)
+      - name: Keep the coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-coverage
+          path: |
+            frontend/coverage/lcov.info
+            frontend/coverage/coverage-summary.json
+            agent/coverage/lcov.info
 
   smoke:
     name: '1 · Smoke test'
@@ -184,10 +213,18 @@ jobs:
           npx prisma generate
 
       # Runs every backend test (unit and integration) and measures the coverage
+      # (the reports are listed in vitest.config.ts: HTML, lcov for Codecov and a summary)
       - name: Integration tests with coverage
-        run: >-
-          npx vitest run --coverage
-          --coverage.reporter=text --coverage.reporter=html --coverage.reporter=json-summary
+        run: npx vitest run --coverage
+
+      - name: Upload backend coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: backend/coverage/lcov.info
+          disable_search: true
+          flags: backend
+          name: backend
 
       - name: Upload coverage report
         if: always()
@@ -276,6 +313,14 @@ jobs:
           path: coverage
         continue-on-error: true
 
+      - name: Download frontend and agent coverage
+        if: needs.unit.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: unit-coverage
+          path: unit-coverage
+        continue-on-error: true
+
       - name: Summary of the run
         run: |
           icon() { [ "$1" = "success" ] && echo "✅" || { [ "$1" = "skipped" ] && echo "⏭️" || echo "❌"; }; }
@@ -294,6 +339,16 @@ jobs:
               node -e "const t=require('./coverage/coverage-summary.json').total; console.log('**Backend coverage:** ' + t.lines.pct + ' % of lines, ' + t.branches.pct + ' % of branches.')"
               echo
             fi
+            if [ -f unit-coverage/frontend/coverage/coverage-summary.json ]; then
+              node -e "const t=require('./unit-coverage/frontend/coverage/coverage-summary.json').total; console.log('**Frontend coverage:** ' + t.lines.pct + ' % of lines, ' + t.branches.pct + ' % of branches.')"
+              echo
+            fi
+            if [ -f unit-coverage/agent/coverage/lcov.info ]; then
+              # lcov: LF = lines found, LH = lines hit
+              awk -F: '/^LF:/{f+=$2} /^LH:/{h+=$2} END{if(f) printf "**Agent coverage:** %.2f %% of lines.\n\n", 100*h/f}' unit-coverage/agent/coverage/lcov.info
+            fi
+            echo "Coverage of every file and of each pull request: [Codecov](https://app.codecov.io/gh/${{ github.repository }})."
+            echo
             echo "Reports to download at the bottom of this page: **backend-coverage** (open index.html) and **e2e-report** (Playwright report and logs)."
           } >> "$GITHUB_STEP_SUMMARY"
 
