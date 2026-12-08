@@ -21,6 +21,8 @@ export function createJobsRouter(deps: JobsDeps) {
     }),
     controller.createFromArchive,
   );
+  // Mini terminal: commands on the compiled program of a job
+  router.post('/:id/commands', requireAuth('CLIENT', 'ADMIN'), controller.runCommand);
   router.get('/', requireAuth(), controller.list);
   router.get('/:id', requireAuth(), controller.get);
 

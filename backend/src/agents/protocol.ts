@@ -41,7 +41,15 @@ export type JobResult = Omit<z.infer<typeof resultSchema>, 'type' | 'jobId'>;
  * Must match agent/src/protocol.ts.
  */
 export type JobMessage =
-  | { type: 'job'; jobId: string; timeoutSeconds: number; kind: 'CUDA'; binaryPath: string }
+  | {
+      type: 'job';
+      jobId: string;
+      timeoutSeconds: number;
+      kind: 'CUDA';
+      binaryPath: string;
+      /** Mini terminal: command line to run next to the binary; null runs the binary alone. */
+      command: string | null;
+    }
   | {
       type: 'job';
       jobId: string;
