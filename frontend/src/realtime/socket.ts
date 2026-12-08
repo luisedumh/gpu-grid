@@ -31,6 +31,18 @@ export function subscribeToJobs(listener: Listener): () => void {
   };
 }
 
+/**
+ * Calls the listener every time a provider machine connects, disconnects or starts or
+ * finishes a job (only providers and administrators receive it). Returns a function that stops it.
+ */
+export function subscribeToAgents(listener: () => void): () => void {
+  const s = getSocket();
+  s.on('agents:updated', listener);
+  return () => {
+    s.off('agents:updated', listener);
+  };
+}
+
 /** Calls the listener every time the connection is (re)established, to catch up on missed changes. */
 export function onReconnect(listener: () => void): () => void {
   const s = getSocket();
