@@ -28,6 +28,8 @@ const publicJobFields = {
   stderr: true,
   exitCode: true,
   durationMs: true,
+  agentName: true,
+  gpuName: true,
   createdAt: true,
   updatedAt: true,
   startedAt: true,
@@ -157,4 +159,27 @@ export async function listJobs({ status, limit }: ListJobsQuery, viewer: Session
   for (const group of groups) counts[group.status] = group._count._all;
 
   return { jobs, counts };
+}
+
+/**
+ * Jobs that have run on the provider machines, the most recent first (Providers page).
+ * Only what the providers need: not the code, the output or who sent them.
+ */
+export function listExecutedJobs(limit: number) {
+  return prisma.job.findMany({
+    where: { agentName: { not: null } },
+    orderBy: { startedAt: 'desc' },
+    take: limit,
+    select: {
+      id: true,
+      name: true,
+      kind: true,
+      status: true,
+      agentName: true,
+      gpuName: true,
+      durationMs: true,
+      startedAt: true,
+      finishedAt: true,
+    },
+  });
 }

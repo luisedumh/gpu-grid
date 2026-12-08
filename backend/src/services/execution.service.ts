@@ -6,11 +6,17 @@ import type { JobResult } from '../agents/protocol.js';
 /** A job may be retried on another provider this many times before it fails for good. */
 export const MAX_ATTEMPTS = 3;
 
+/** The provider machine that takes a job (the Providers page shows where each job ran). */
+export interface Machine {
+  agentName: string;
+  gpuName: string | null;
+}
+
 /**
- * Takes the oldest QUEUED job and marks it RUNNING, atomically.
- * Returns null when there is nothing to run.
+ * Takes the oldest QUEUED job and marks it RUNNING, atomically, writing down which
+ * machine takes it. Returns null when there is nothing to run.
  */
-export async function claimNextJob() {
+export async function claimNextJob(machine?: Machine) {
   // Another process may claim the same job first; then we simply try the next one
   for (let tries = 0; tries < 5; tries++) {
     const next = await prisma.job.findFirst({
@@ -22,7 +28,7 @@ export async function claimNextJob() {
 
     const claimed = await prisma.job.updateMany({
       where: { id: next.id, status: 'QUEUED' },
-      data: { status: 'RUNNING', startedAt: new Date(), attempts: { increment: 1 } },
+      data: { status: 'RUNNING', startedAt: new Date(), attempts: { increment: 1 }, ...machine },
     });
     if (claimed.count === 1) {
       jobChanged(next.id, 'RUNNING');

@@ -167,3 +167,8 @@ export const listJobsQuerySchema = z.object({
 });
 
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
+
+/** Query string accepted by GET /api/agents/jobs, e.g. ?limit=20 */
+export const executedJobsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});

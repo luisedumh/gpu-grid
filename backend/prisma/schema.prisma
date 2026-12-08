@@ -62,6 +62,9 @@ model Job {
   binaryPath     String?
 
   // Execution
+  /// Provider machine that ran (or is running) the job, and its GPU
+  agentName  String?
+  gpuName    String?
   attempts   Int     @default(0)
   stdout     String?
   stderr     String?

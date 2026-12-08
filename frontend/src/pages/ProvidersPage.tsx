@@ -1,17 +1,23 @@
 import { Cpu, Loader2 } from 'lucide-react';
-import type { Agent } from '../api/agents.ts';
+import { Link } from 'react-router';
+import type { Agent, ExecutedJob } from '../api/agents.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { JobStatusBadge } from '../components/JobStatusBadge.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { StatCard } from '../components/StatCard.tsx';
 import { useAgents } from '../hooks/useAgents.ts';
-import { formatRelativeTime } from '../lib/format.ts';
+import { formatDuration, formatRelativeTime } from '../lib/format.ts';
+import { useAppSelector } from '../store/hooks.ts';
 
 /**
- * Summary of the provider machines connected right now: how many there are, their GPUs
- * and which ones are running a job. It updates by itself (see useAgents).
+ * Summary of the provider machines connected right now (how many there are, their GPUs
+ * and which ones are running a job) and the last jobs they ran. It updates by itself
+ * (see useAgents).
  */
 export function ProvidersPage() {
-  const { agents, error } = useAgents();
+  const { agents, jobs, error } = useAgents();
+  // Administrators may open any job; providers only see what ran on the machines
+  const isAdmin = useAppSelector((state) => state.auth.user?.role === 'ADMIN');
   const list = agents ?? [];
   const gpus = list.reduce((total, agent) => total + agent.gpus.length, 0);
   const busy = list.filter((agent) => agent.busy).length;
@@ -50,6 +56,8 @@ export function ProvidersPage() {
             ))}
           </ul>
         )}
+
+        {jobs.length > 0 && <ExecutedJobs jobs={jobs} linkToJobs={isAdmin} />}
       </div>
     </>
   );
@@ -92,5 +100,56 @@ function MachineCard({ agent }: { agent: Agent }) {
         ))}
       </ul>
     </li>
+  );
+}
+
+/** The last jobs that ran on the machines: which machine and GPU, the result and how long. */
+function ExecutedJobs({ jobs, linkToJobs }: { jobs: ExecutedJob[]; linkToJobs: boolean }) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white">
+      <h2 className="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">
+        Jobs run on the machines
+      </h2>
+      <table className="w-full text-sm">
+        <thead className="bg-slate-50 text-left text-xs text-slate-500">
+          <tr>
+            <th className="px-4 py-2.5 font-semibold">Job</th>
+            <th className="px-4 py-2.5 font-semibold">Machine</th>
+            <th className="px-4 py-2.5 font-semibold">Status</th>
+            <th className="px-4 py-2.5 font-semibold">Duration</th>
+            <th className="px-4 py-2.5 font-semibold">Started</th>
+          </tr>
+        </thead>
+        <tbody>
+          {jobs.map((job) => (
+            <tr key={job.id} className="border-t border-slate-100">
+              <td className="px-4 py-3 font-semibold">
+                {linkToJobs ? (
+                  <Link to={`/jobs/${job.id}`} className="text-brand-600 hover:underline">
+                    {job.name}
+                  </Link>
+                ) : (
+                  job.name
+                )}
+                {job.kind === 'DOCKER' && (
+                  <span className="ml-2 text-xs font-normal text-slate-400">Docker</span>
+                )}
+              </td>
+              <td className="px-4 py-3">
+                <div className="font-medium">{job.agentName}</div>
+                {job.gpuName && <div className="text-xs text-slate-500">{job.gpuName}</div>}
+              </td>
+              <td className="px-4 py-3">
+                <JobStatusBadge status={job.status} />
+              </td>
+              <td className="px-4 py-3 whitespace-nowrap">{formatDuration(job.durationMs)}</td>
+              <td className="px-4 py-3 whitespace-nowrap text-slate-500">
+                {formatRelativeTime(job.startedAt)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

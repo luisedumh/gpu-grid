@@ -102,7 +102,10 @@ export class Scheduler {
         for (const agent of this.agents.values()) {
           if (agent.currentJobId) continue;
 
-          const job = await claimNextJob();
+          const job = await claimNextJob({
+            agentName: agent.name,
+            gpuName: agent.gpus[0]?.name ?? null,
+          });
           if (!job) break;
 
           // The agent may have disconnected while we were talking to the database

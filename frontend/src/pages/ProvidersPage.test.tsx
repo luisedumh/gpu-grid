@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Agent } from '../api/agents.ts';
+import type { Agent, ExecutedJob } from '../api/agents.ts';
 import { emitAgentsUpdate } from '../test/fake-realtime.ts';
 import { provider, renderWithProviders } from '../test/utils.tsx';
 import { ProvidersPage } from './ProvidersPage.tsx';
@@ -17,15 +17,43 @@ function makeAgent(overrides: Partial<Agent> = {}): Agent {
   };
 }
 
-/** Fake backend: GET /api/agents answers each list in turn (the last one from then on). */
+/**
+ * Fake backend: GET /api/agents answers each list in turn (the last one from then on),
+ * and GET /api/agents/jobs answers the given executed jobs.
+ */
 function fakeAgents(...answers: Agent[][]) {
+  return fakeBackend(answers, []);
+}
+
+function fakeBackend(answers: Agent[][], executed: ExecutedJob[]) {
   let call = 0;
-  const fetch = vi.fn(async () => {
-    const body = answers[Math.min(call++, answers.length - 1)];
+  const fetch = vi.fn(async (url: string) => {
+    const body = url.startsWith('/api/agents/jobs')
+      ? executed
+      : answers[Math.min(call++, answers.length - 1)];
     return new Response(JSON.stringify(body), { status: 200 });
   });
   vi.stubGlobal('fetch', fetch);
   return fetch;
+}
+
+/** How many times the list of machines was asked for. */
+const agentCalls = (fetch: ReturnType<typeof fakeBackend>) =>
+  fetch.mock.calls.filter(([url]) => url === '/api/agents').length;
+
+function makeExecutedJob(overrides: Partial<ExecutedJob> = {}): ExecutedJob {
+  return {
+    id: 'job-1',
+    name: 'Matrix multiplication',
+    kind: 'CUDA',
+    status: 'COMPLETED',
+    agentName: 'lab-pc-1',
+    gpuName: 'NVIDIA GeForce RTX 3060',
+    durationMs: 1840,
+    startedAt: new Date().toISOString(),
+    finishedAt: new Date().toISOString(),
+    ...overrides,
+  };
 }
 
 describe('ProvidersPage', () => {
@@ -81,6 +109,35 @@ describe('ProvidersPage', () => {
     emitAgentsUpdate();
 
     expect(await screen.findByText('new-machine')).toBeInTheDocument();
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(agentCalls(fetch)).toBe(2));
+  });
+
+  it('lists the jobs that ran on the machines, with the machine and its GPU', async () => {
+    fakeBackend(
+      [[makeAgent()]],
+      [makeExecutedJob(), makeExecutedJob({ id: 'job-2', name: 'Train', status: 'FAILED' })],
+    );
+    renderWithProviders(<ProvidersPage />, { route: '/providers', user: provider });
+
+    const table = within(await screen.findByRole('table'));
+    const row = within(table.getByText('Matrix multiplication').closest('tr')!);
+    expect(row.getByText('lab-pc-1')).toBeInTheDocument();
+    expect(row.getByText('NVIDIA GeForce RTX 3060')).toBeInTheDocument();
+    expect(row.getByText('Completed')).toBeInTheDocument();
+    expect(row.getByText('1.84 s')).toBeInTheDocument();
+    expect(table.getByText('Train')).toBeInTheDocument();
+    // A provider cannot open the jobs of the clients
+    expect(table.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('lets administrators open each job', async () => {
+    fakeBackend([[makeAgent()]], [makeExecutedJob()]);
+    renderWithProviders(<ProvidersPage />, {
+      route: '/providers',
+      user: { ...provider, role: 'ADMIN' },
+    });
+
+    const link = await screen.findByRole('link', { name: 'Matrix multiplication' });
+    expect(link).toHaveAttribute('href', '/jobs/job-1');
   });
 });
