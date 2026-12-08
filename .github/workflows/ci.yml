@@ -299,6 +299,35 @@ jobs:
             backend.log
             agent.log
 
+  # Phase 3: quality analysis with SonarCloud, only when every test has passed.
+  # Settings in sonar-project.properties; it reads the coverage measured above.
+  sonar:
+    name: '3 · SonarCloud'
+    needs: [unit, integration, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: Sonar uses it to tell new code from old code
+          fetch-depth: 0
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage
+
+      - name: Download frontend and agent coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: unit-coverage
+          path: .
+
+      - name: Analyse with SonarCloud
+        uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
   report:
     name: '2 · Report'
     needs: [build, unit, smoke, integration, e2e]
@@ -348,6 +377,8 @@ jobs:
               awk -F: '/^LF:/{f+=$2} /^LH:/{h+=$2} END{if(f) printf "**Agent coverage:** %.2f %% of lines.\n\n", 100*h/f}' unit-coverage/agent/coverage/lcov.info
             fi
             echo "Coverage of every file and of each pull request: [Codecov](https://app.codecov.io/gh/${{ github.repository }})."
+            echo
+            echo "Code quality (bugs, vulnerabilities, code smells, duplications), after the job **3 · SonarCloud**: [SonarCloud](https://sonarcloud.io/project/overview?id=luisedumh_gpu-grid)."
             echo
             echo "Reports to download at the bottom of this page: **backend-coverage** (open index.html) and **e2e-report** (Playwright report and logs)."
           } >> "$GITHUB_STEP_SUMMARY"
