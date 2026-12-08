@@ -21,4 +21,15 @@ describe('JobDetail', () => {
     expect(await screen.findByText('Attempts')).toBeInTheDocument();
     expect(screen.queryByText('Ran on')).not.toBeInTheDocument();
   });
+
+  it('shows the command of a job of the mini terminal, and offers the terminal', async () => {
+    mockFetch(
+      200,
+      makeJob({ status: 'COMPLETED', command: './program 1000', parentJobId: 'job-0', files: [] }),
+    );
+    renderWithProviders(<JobDetail jobId="job-1" />, { user: client });
+
+    expect(await screen.findByText('./program 1000')).toBeInTheDocument();
+    expect(screen.getByLabelText('Command')).toBeInTheDocument();
+  });
 });

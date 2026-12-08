@@ -1,12 +1,13 @@
 import type { SessionUser } from '../auth/session.js';
 import { prisma } from '../lib/prisma.js';
-import { NotFoundError } from '../lib/http-error.js';
+import { HttpError, NotFoundError } from '../lib/http-error.js';
 import { JobStatus } from '../generated/prisma/enums.js';
-import type {
-  CreateJobInput,
-  DockerArchiveJobInput,
-  ListJobsQuery,
-  ProjectFile,
+import {
+  JOB_LIMITS,
+  type CreateJobInput,
+  type DockerArchiveJobInput,
+  type ListJobsQuery,
+  type ProjectFile,
 } from '../schemas/jobs.schema.js';
 
 /**
@@ -20,6 +21,7 @@ const publicJobFields = {
   image: true,
   imageArchiveName: true,
   command: true,
+  parentJobId: true,
   status: true,
   timeoutSeconds: true,
   compilerOutput: true,
@@ -99,6 +101,38 @@ export async function createJob(input: CreateJobInput, clientId: string) {
   });
 }
 
+/**
+ * Mini terminal: a new job that runs a command line next to the compiled program of
+ * another job (e.g. "./program 1000"). It is QUEUED at once, since it is already compiled,
+ * and runs like any other job: in a new container, with the same isolation and limits.
+ */
+export async function runCommand(parentId: string, command: string, viewer: SessionUser) {
+  const parent = await prisma.job.findFirst({
+    where: { id: parentId, ...visibleTo(viewer) },
+    select: { name: true, kind: true, binaryPath: true, timeoutSeconds: true },
+  });
+  if (!parent) throw new NotFoundError(`Job ${parentId} not found`);
+  if (parent.kind !== 'CUDA' || !parent.binaryPath) {
+    throw new HttpError(409, 'This job has no compiled program to run commands on');
+  }
+
+  return prisma.job.create({
+    data: {
+      name: `${parent.name} $ ${command}`.slice(0, JOB_LIMITS.nameMaxLength),
+      kind: 'CUDA',
+      clientId: viewer.id,
+      sourceCode: '',
+      status: 'QUEUED',
+      // The program is not copied: the command job downloads the one of its parent
+      binaryPath: parent.binaryPath,
+      command,
+      parentJobId: parentId,
+      timeoutSeconds: parent.timeoutSeconds,
+    },
+    select: createdJobFields,
+  });
+}
+
 /** Stores a Docker job whose image was uploaded as a .tar (already saved at archivePath). */
 export async function createArchiveJob(
   input: DockerArchiveJobInput,
@@ -132,7 +166,9 @@ export async function getJob(id: string, viewer: SessionUser) {
   // The code is returned as the list of files of the project, also for single-file jobs.
   // Docker jobs have no code.
   const { sourceCode, files, ...rest } = job;
-  return { ...rest, files: job.kind === 'DOCKER' ? [] : jobFiles({ sourceCode, files }) };
+  // Commands of the mini terminal have no code of their own either: they run the program of another job.
+  const hasCode = job.kind === 'CUDA' && !job.parentJobId;
+  return { ...rest, files: hasCode ? jobFiles({ sourceCode, files }) : [] };
 }
 
 /**

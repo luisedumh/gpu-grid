@@ -52,6 +52,30 @@ describe('dockerRunArgs', () => {
   });
 });
 
+describe('dockerRunArgs with a command (mini terminal)', () => {
+  const args = dockerRunArgs({ ...options, command: './program 1000' }, 'c', '1000:1000');
+
+  it('runs the command with sh in the folder of the binary', () => {
+    assert.deepEqual(args.slice(-4), ['ubuntu:24.04', 'sh', '-c', './program 1000']);
+    assert.equal(valueOf(args, '--workdir'), '/work');
+    assert.ok(args.indexOf('--workdir') < args.indexOf('ubuntu:24.04'));
+  });
+
+  it('keeps the same isolation and limits as running the binary', () => {
+    assert.equal(valueOf(args, '--network'), 'none');
+    assert.equal(valueOf(args, '--user'), '1000:1000');
+    assert.equal(valueOf(args, '-v'), '/tmp/job:/work:ro');
+    assert.equal(valueOf(args, '--memory'), '4g');
+    assert.equal(valueOf(args, '--pids-limit'), '256');
+    assert.equal(valueOf(args, '--gpus'), 'all');
+  });
+
+  it('passes the whole command line as one argument, so the agent never interprets it', () => {
+    const tricky = dockerRunArgs({ ...options, command: 'ls; echo "$HOME" | wc' }, 'c', '1:1');
+    assert.equal(tricky.at(-1), 'ls; echo "$HOME" | wc');
+  });
+});
+
 /**
  * runBinary is tested with a fake `docker` command placed first in the PATH,
  * so no Docker or GPU is needed. FAKE_DOCKER_MODE chooses what the "program" does.

@@ -58,4 +58,14 @@ describe('JobConsole', () => {
     expect(screen.getByText('exit code 0')).toBeInTheDocument();
     expect(screen.getByText('1.84 s')).toBeInTheDocument();
   });
+
+  it('offers the terminal once the program has run', () => {
+    renderConsole(makeJob({ status: 'COMPLETED', stdout: 'c[0] = 3.0' }));
+    expect(screen.getByLabelText('Command')).toBeInTheDocument();
+  });
+
+  it('does not offer it while the job is running', () => {
+    renderConsole(makeJob({ status: 'RUNNING' }));
+    expect(screen.queryByLabelText('Command')).not.toBeInTheDocument();
+  });
 });

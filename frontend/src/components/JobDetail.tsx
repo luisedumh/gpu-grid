@@ -1,10 +1,11 @@
 import { ChevronDown, ChevronRight, FileCode2, Loader2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { FINAL_STATUSES, type ProjectFile } from '../api/jobs.ts';
+import { FINAL_STATUSES, hasProgram, type ProjectFile } from '../api/jobs.ts';
 import { useJob } from '../hooks/useJob.ts';
 import { formatDateTime, formatDuration } from '../lib/format.ts';
 import { JobStatusBadge } from './JobStatusBadge.tsx';
+import { MiniTerminal } from './MiniTerminal.tsx';
 
 /** Right-hand panel with everything about one job. */
 export function JobDetail({ jobId }: { jobId: string }) {
@@ -80,6 +81,13 @@ export function JobDetail({ jobId }: { jobId: string }) {
           </dl>
         )}
 
+        {/* Mini terminal: a command run on the program of another job */}
+        {job.parentJobId && job.command && (
+          <dl>
+            <Info label="Command" value={<Mono>{job.command}</Mono>} />
+          </dl>
+        )}
+
         {job.files && job.files.length > 0 && <JobFiles files={job.files} />}
 
         {job.compilerOutput && (
@@ -95,6 +103,11 @@ export function JobDetail({ jobId }: { jobId: string }) {
           <p className="text-sm text-slate-500">
             {running ? 'No output yet. It will appear here when the job finishes.' : 'No output.'}
           </p>
+        )}
+        {hasProgram(job) && (
+          <div className="max-h-80 overflow-auto rounded-lg bg-slate-950 p-3">
+            <MiniTerminal key={job.id} job={job} />
+          </div>
         )}
       </div>
     </Panel>

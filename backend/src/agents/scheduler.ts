@@ -128,7 +128,7 @@ export class Scheduler {
 }
 
 /** What the agent needs to run a job; files are downloaded from the agent endpoints. */
-function jobMessage(job: {
+export function jobMessage(job: {
   id: string;
   timeoutSeconds: number;
   kind: 'CUDA' | 'DOCKER';
@@ -138,7 +138,12 @@ function jobMessage(job: {
 }): JobMessage {
   const base = { type: 'job', jobId: job.id, timeoutSeconds: job.timeoutSeconds } as const;
   if (job.kind === 'CUDA') {
-    return { ...base, kind: 'CUDA', binaryPath: `/api/agent/jobs/${job.id}/binary` };
+    return {
+      ...base,
+      kind: 'CUDA',
+      binaryPath: `/api/agent/jobs/${job.id}/binary`,
+      command: job.command,
+    };
   }
   return {
     ...base,

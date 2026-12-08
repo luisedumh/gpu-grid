@@ -13,6 +13,7 @@ export const JOB_LIMITS = {
   maxProjectChars: 500_000,
   /** Docker jobs */
   imageMaxLength: 255,
+  /** Command of a Docker job or of the mini terminal */
   commandMaxLength: 1000,
   archiveMaxBytes: 2 * 1024 ** 3,
 } as const;
@@ -171,4 +172,16 @@ export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
 /** Query string accepted by GET /api/agents/jobs, e.g. ?limit=20 */
 export const executedJobsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+/** Body of POST /api/jobs/:id/commands (mini terminal), e.g. { "command": "./program 1000" } */
+export const runCommandSchema = z.object({
+  command: z
+    .string()
+    .trim()
+    .min(1, 'Write a command')
+    .max(
+      JOB_LIMITS.commandMaxLength,
+      `The command can have up to ${JOB_LIMITS.commandMaxLength} characters`,
+    ),
 });
