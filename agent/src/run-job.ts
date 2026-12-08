@@ -77,6 +77,7 @@ async function runCudaJob(job: JobMessage, deps: JobDeps, workDir: string) {
     binaryDir: workDir,
     binaryName: 'program',
     timeoutMs: job.timeoutSeconds * 1000,
+    command: job.command,
   });
 }
 

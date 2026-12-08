@@ -32,6 +32,7 @@ export async function simulateBinary(
   return {
     exitCode: 0,
     stdout:
+      (options.command ? `[simulated] $ ${options.command}\n` : '') +
       `[simulated] Program received (${size} bytes) and run without a GPU.\n` +
       `[simulated] On an agent with an NVIDIA GPU, its output would appear here.\n`,
     stderr: '',

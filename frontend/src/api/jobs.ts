@@ -31,8 +31,13 @@ export interface Job {
   image?: string | null;
   /** Docker jobs: name of the uploaded .tar (null if the image was given by name). */
   imageArchiveName?: string | null;
-  /** Docker jobs: command run inside the container (null: the image's default one). */
+  /**
+   * Docker jobs: command run inside the container (null: the image's default one).
+   * Mini terminal: command line run next to the program of another job (parentJobId).
+   */
   command?: string | null;
+  /** Mini terminal: the job whose compiled program this command runs. */
+  parentJobId?: string | null;
   name: string;
   status: JobStatus;
   timeoutSeconds: number;
@@ -154,6 +159,25 @@ export function createJob(job: NewJob) {
     method: 'POST',
     body: JSON.stringify(job),
   });
+}
+
+/**
+ * Mini terminal: runs a command line (e.g. "./program 1000") next to the compiled
+ * program of a job. The command is a new job, which goes straight to the queue.
+ */
+export function runCommand(jobId: string, command: string) {
+  return request<Pick<Job, 'id' | 'status' | 'createdAt'>>(`/api/jobs/${jobId}/commands`, {
+    method: 'POST',
+    body: JSON.stringify({ command }),
+  });
+}
+
+/** A CUDA job whose program has already run: commands can be run on it. */
+export function hasProgram(job: Pick<Job, 'kind' | 'status'>) {
+  return (
+    job.kind !== 'DOCKER' &&
+    (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'TIMED_OUT')
+  );
 }
 
 export function getJob(id: string) {

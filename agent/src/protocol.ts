@@ -38,7 +38,11 @@ export interface JobMessage {
   image?: string | null;
   /** DOCKER: where to download the uploaded .tar, e.g. /api/agent/jobs/<id>/archive */
   archivePath?: string | null;
-  /** DOCKER: command to run inside the container; null runs the image's default one. */
+  /**
+   * DOCKER: command to run inside the container; null runs the image's default one.
+   * CUDA: command of the mini terminal, run next to the binary (e.g. "./program 1000");
+   * null runs the binary alone.
+   */
   command?: string | null;
 }
 

@@ -11,6 +11,11 @@ export interface RunOptions {
   timeoutMs: number;
   /** Image used to run the binary. It does not need CUDA installed. */
   image?: string;
+  /**
+   * Mini terminal: a command line run with sh in the folder of the binary
+   * (e.g. "./program 1000", "ls -l", "nvidia-smi") instead of the binary alone.
+   */
+  command?: string | null;
 }
 
 export interface RunResult {
@@ -52,8 +57,10 @@ export function dockerRunArgs(options: RunOptions, containerName: string, user: 
     '256',
     '-v',
     `${path.resolve(options.binaryDir)}:/work:ro`,
-    options.image ?? 'ubuntu:24.04',
-    `/work/${options.binaryName}`,
+    // A command runs in /work, where the binary is, so "./program 1000" works
+    ...(options.command
+      ? ['--workdir', '/work', options.image ?? 'ubuntu:24.04', 'sh', '-c', options.command]
+      : [options.image ?? 'ubuntu:24.04', `/work/${options.binaryName}`]),
   ];
 }
 
