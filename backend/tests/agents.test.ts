@@ -10,7 +10,7 @@ import type { ServerMessage } from '../src/agents/protocol.js';
 import { Scheduler } from '../src/agents/scheduler.js';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-import { createJob } from './helpers.js';
+import { createJob, createUser, sessionCookie } from './helpers.js';
 import { MAX_ATTEMPTS } from '../src/services/execution.service.js';
 
 const TOKEN = 'test-agent-token';
@@ -102,14 +102,55 @@ describe('agent connection', () => {
     await expect(connectAgent('intruder', 'wrong-token')).rejects.toThrow(/401/);
   });
 
-  it('lists connected agents', async () => {
+  it('lists connected agents to providers', async () => {
     await connectAgent('provider-1');
     await waitFor(() => scheduler.listAgents().length === 1);
 
-    const response = await fetch(`${baseUrl}/api/agents`);
+    const response = await fetch(`${baseUrl}/api/agents`, {
+      headers: { Cookie: await sessionCookie(await createUser('PROVIDER')) },
+    });
     const agents = await response.json();
 
-    expect(agents).toMatchObject([{ name: 'provider-1', busy: false }]);
+    expect(agents).toMatchObject([
+      {
+        name: 'provider-1',
+        busy: false,
+        jobsDone: 0,
+        gpus: [{ name: 'Fake GPU', memoryMb: 8192 }],
+      },
+    ]);
+    expect(Date.parse(agents[0].connectedAt)).not.toBeNaN();
+  });
+
+  it('only shows the machines to providers and administrators', async () => {
+    const asClient = { Cookie: await sessionCookie(await createUser('CLIENT')) };
+    const asAdmin = { Cookie: await sessionCookie(await createUser('ADMIN')) };
+
+    expect((await fetch(`${baseUrl}/api/agents`)).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/agents`, { headers: asClient })).status).toBe(403);
+    expect((await fetch(`${baseUrl}/api/agents`, { headers: asAdmin })).status).toBe(200);
+  });
+
+  it('shows whether each machine is busy and how many jobs it has finished', async () => {
+    const job = await createQueuedJob();
+    const agent = await connectAgent('worker');
+    await agent.nextJob();
+    expect(scheduler.listAgents()).toMatchObject([{ busy: true, jobsDone: 0 }]);
+
+    agent.ws.send(
+      JSON.stringify({
+        type: 'result',
+        jobId: job.id,
+        exitCode: 0,
+        stdout: 'ok',
+        stderr: '',
+        durationMs: 10,
+        timedOut: false,
+      }),
+    );
+
+    await waitFor(() => scheduler.listAgents()[0]?.jobsDone === 1);
+    expect(scheduler.listAgents()).toMatchObject([{ busy: false, jobsDone: 1 }]);
   });
 });
 

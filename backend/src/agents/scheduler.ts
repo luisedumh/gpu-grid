@@ -1,4 +1,5 @@
 import type { GpuInfo, JobMessage, JobResult, ServerMessage } from './protocol.js';
+import { agentsChanged } from '../lib/agent-events.js';
 import { claimNextJob, releaseJob, saveResult } from '../services/execution.service.js';
 
 /** A provider agent currently connected to this server. */
@@ -12,13 +13,19 @@ export interface ConnectedAgent {
 interface AgentState extends ConnectedAgent {
   /** Job this agent is running right now, or null when it is free. */
   currentJobId: string | null;
+  connectedAt: Date;
+  /** Jobs it has finished since it connected. */
+  jobsDone: number;
 }
 
+/** What the Providers page shows of each connected machine. */
 export interface AgentSummary {
   id: string;
   name: string;
   gpus: GpuInfo[];
   busy: boolean;
+  connectedAt: string;
+  jobsDone: number;
 }
 
 /**
@@ -31,7 +38,13 @@ export class Scheduler {
   private dispatchRequested = false;
 
   addAgent(agent: ConnectedAgent): void {
-    this.agents.set(agent.id, { ...agent, currentJobId: null });
+    this.agents.set(agent.id, {
+      ...agent,
+      currentJobId: null,
+      connectedAt: new Date(),
+      jobsDone: 0,
+    });
+    agentsChanged();
     void this.dispatch();
   }
 
@@ -39,6 +52,7 @@ export class Scheduler {
     const agent = this.agents.get(agentId);
     if (!agent) return;
     this.agents.delete(agentId);
+    agentsChanged();
 
     if (agent.currentJobId) {
       await releaseJob(agent.currentJobId, 'The provider disconnected while running the job.');
@@ -53,16 +67,22 @@ export class Scheduler {
 
     await saveResult(jobId, result);
     agent.currentJobId = null;
+    agent.jobsDone++;
+    agentsChanged();
     void this.dispatch();
   }
 
   listAgents(): AgentSummary[] {
-    return [...this.agents.values()].map(({ id, name, gpus, currentJobId }) => ({
-      id,
-      name,
-      gpus,
-      busy: currentJobId !== null,
-    }));
+    return [...this.agents.values()].map(
+      ({ id, name, gpus, currentJobId, connectedAt, jobsDone }) => ({
+        id,
+        name,
+        gpus,
+        busy: currentJobId !== null,
+        connectedAt: connectedAt.toISOString(),
+        jobsDone,
+      }),
+    );
   }
 
   /**
@@ -93,6 +113,7 @@ export class Scheduler {
 
           agent.currentJobId = job.id;
           agent.send(jobMessage(job));
+          agentsChanged();
         }
       } while (this.dispatchRequested);
     } catch (err) {
