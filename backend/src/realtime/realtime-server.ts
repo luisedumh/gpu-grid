@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
 import { readSessionToken, SESSION_COOKIE, type SessionUser } from '../auth/session.js';
+import { onAgentsChanged } from '../lib/agent-events.js';
 import { onJobChanged, type JobChange } from '../lib/job-events.js';
 import { prisma } from '../lib/prisma.js';
 
@@ -11,11 +12,15 @@ export const REALTIME_PATH = '/socket.io';
 /** Event the browser receives when one of its jobs changes. */
 export const JOB_UPDATED = 'job:updated';
 
+/** Event the Providers page receives when a machine connects, disconnects or starts or finishes a job. */
+export const AGENTS_UPDATED = 'agents:updated';
+
 export interface JobUpdate extends JobChange {
   updatedAt: string;
 }
 
 const ADMINS = 'admins';
+const PROVIDERS = 'providers';
 const userRoom = (userId: string) => `user:${userId}`;
 
 /**
@@ -47,6 +52,7 @@ export function attachRealtimeServer(server: HttpServer) {
     const user = socket.data.user as SessionUser;
     void socket.join(userRoom(user.id));
     if (user.role === 'ADMIN') void socket.join(ADMINS);
+    if (user.role === 'PROVIDER') void socket.join(PROVIDERS);
   });
 
   // Changes are sent one after another, in the order they happened: each one waits
@@ -58,10 +64,17 @@ export function attachRealtimeServer(server: HttpServer) {
       .catch((err) => console.error('Could not send job update:', err));
   });
 
+  // The machines are not secret among providers: everyone who can open the Providers
+  // page is told to refresh it (it then asks GET /api/agents)
+  const stopListeningToAgents = onAgentsChanged(() => {
+    io.to(ADMINS).to(PROVIDERS).emit(AGENTS_UPDATED);
+  });
+
   return {
     io,
     close: async () => {
       stopListening();
+      stopListeningToAgents();
       await io.close();
     },
   };
