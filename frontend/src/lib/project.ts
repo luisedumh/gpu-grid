@@ -47,6 +47,12 @@ export interface TreeNode {
   children: TreeNode[];
 }
 
+/** Order of the tree: folders before files, each group by name. */
+function foldersFirst(a: TreeNode, b: TreeNode) {
+  if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+  return a.name.localeCompare(b.name);
+}
+
 /** Turns the list of paths into a tree: folders first, then files, both in alphabetical order. */
 export function buildTree(paths: string[]): TreeNode[] {
   const root: TreeNode = { name: '', path: '', kind: 'folder', children: [] };
@@ -69,9 +75,7 @@ export function buildTree(paths: string[]): TreeNode[] {
   }
 
   const sort = (nodes: TreeNode[]) => {
-    nodes.sort((a, b) =>
-      a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'folder' ? -1 : 1,
-    );
+    nodes.sort(foldersFirst);
     nodes.forEach((n) => sort(n.children));
   };
   sort(root.children);
