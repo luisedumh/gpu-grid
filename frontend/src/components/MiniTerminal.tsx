@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { FINAL_STATUSES, hasProgram, runCommand, type Job } from '../api/jobs.ts';
 import { useJob } from '../hooks/useJob.ts';
+import { moveInHistory } from '../lib/terminal.ts';
 
 /** A command typed in the terminal and the job that runs it. */
 interface Entry {
@@ -59,13 +60,7 @@ export function MiniTerminal({ job }: { job: Job }) {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       if (entries.length === 0) return;
       event.preventDefault();
-      const last = entries.length - 1;
-      const next =
-        event.key === 'ArrowUp'
-          ? Math.max(0, (historyIndex ?? entries.length) - 1)
-          : historyIndex === null || historyIndex >= last
-            ? null
-            : historyIndex + 1;
+      const next = moveInHistory(event.key, historyIndex, entries.length);
       setHistoryIndex(next);
       setInput(next === null ? '' : entries[next].command);
     }

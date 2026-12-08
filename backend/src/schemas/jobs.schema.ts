@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isImageReference } from './image-reference.js';
 import { JobStatus } from '../generated/prisma/enums.js';
 
 /** Limits shared by validation and documentation. */
@@ -109,13 +110,6 @@ const cudaJobSchema = z
     }
   });
 
-/**
- * Docker image reference: [registry[:port]/]name[/more][:tag][@sha256:digest], in lower case.
- * It cannot start with "-", so it can never be taken as an option of the docker command.
- */
-const IMAGE_REFERENCE =
-  /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/;
-
 /** Command run inside the container. Empty means "the image's default command". */
 const commandSchema = z
   .string()
@@ -132,7 +126,7 @@ const dockerJobSchema = z.object({
     .string()
     .trim()
     .max(JOB_LIMITS.imageMaxLength)
-    .regex(IMAGE_REFERENCE, 'Invalid image name, e.g. nvidia/cuda:13.0.1-base-ubuntu24.04'),
+    .refine(isImageReference, 'Invalid image name, e.g. nvidia/cuda:13.0.1-base-ubuntu24.04'),
   command: commandSchema,
   timeoutSeconds: timeoutSchema.optional(),
 });

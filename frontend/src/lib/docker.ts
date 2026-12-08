@@ -1,3 +1,5 @@
+import { isImageReference } from './image-reference.ts';
+
 /** Limits of Docker image jobs; the backend checks the same ones. */
 export const DOCKER_LIMITS = {
   /** Largest .tar that can be uploaded: 2 GB. */
@@ -6,18 +8,10 @@ export const DOCKER_LIMITS = {
   maxCommandLength: 1000,
 } as const;
 
-/**
- * Image references as Docker writes them:
- * [registry[:port]/]name[/more/names][:tag][@sha256:digest]
- * e.g. "ubuntu:24.04", "nvidia/cuda:12.4.1-base-ubuntu22.04", "ghcr.io/user/app:1.0".
- */
-const IMAGE_REFERENCE =
-  /^(?:[a-z0-9.-]+(?::\d+)?\/)?[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*(?::[\w][\w.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/;
-
 export function isValidImageReference(reference: string): boolean {
   const value = reference.trim();
   return (
-    value.length > 0 && value.length <= DOCKER_LIMITS.maxImageLength && IMAGE_REFERENCE.test(value)
+    value.length > 0 && value.length <= DOCKER_LIMITS.maxImageLength && isImageReference(value)
   );
 }
 
