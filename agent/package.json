@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "tsx --test src/*.test.ts",
+    "test:coverage": "node scripts/test-coverage.mjs",
     "build": "tsc",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

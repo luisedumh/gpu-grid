@@ -1,6 +1,7 @@
 # GPU Grid
 
 [![CI](https://github.com/luisedumh/gpu-grid/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/luisedumh/gpu-grid/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/luisedumh/gpu-grid/branch/develop/graph/badge.svg)](https://codecov.io/gh/luisedumh/gpu-grid)
 
 Distributed GPU computing platform. Clients submit CUDA programs from the browser;
 the platform compiles them and runs them on idle GPUs offered by providers.
@@ -50,5 +51,19 @@ Every push and every pull request runs `.github/workflows/ci.yml` in GitHub Acti
    `nvcc` compiler and an agent in simulation mode (GitHub has no GPU, so the `@gpu`
    test runs only on a machine with one). The summary of each run shows the result of
    every job and the coverage; the reports can be downloaded from the run.
+
+### Coverage (Codecov)
+
+The CI measures the coverage of the three parts and uploads it to
+[Codecov](https://app.codecov.io/gh/luisedumh/gpu-grid), with one flag each (`backend`,
+`frontend`, `agent`). Codecov comments on every pull request with the change of coverage.
+The settings are in `codecov.yml`. To see it on your computer:
+
+    cd backend && npm run test:coverage     # needs the database
+    cd frontend && npm run test:coverage
+    cd agent && npm run test:coverage
+
+Each one writes `coverage/lcov.info`; backend and frontend also write an HTML report
+(`coverage/index.html`).
 
 `develop` and `main` are protected: a pull request can only be merged when every job passes.
