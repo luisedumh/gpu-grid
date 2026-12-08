@@ -32,6 +32,16 @@ describe('simulation mode', () => {
     assert.ok(result.durationMs >= 0);
   });
 
+  it('shows the command of the mini terminal it pretended to run', async () => {
+    const result = await simulateBinary(
+      { binaryDir: dir, binaryName: 'program', timeoutMs: 5000, command: './program 1000' },
+      10,
+    );
+
+    assert.match(result.stdout, /^\[simulated\] \$ \.\/program 1000\n/);
+    assert.match(result.stdout, /Program received \(1234 bytes\)/);
+  });
+
   it('fails if the binary was not downloaded', async () => {
     await assert.rejects(
       simulateBinary({ binaryDir: dir, binaryName: 'missing', timeoutMs: 5000 }, 10),

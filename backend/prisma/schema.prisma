@@ -62,6 +62,8 @@ model Job {
   binaryPath     String?
 
   // Execution
+  /// Mini terminal: the job whose compiled program this command runs (see `command`)
+  parentJobId String?
   /// Provider machine that ran (or is running) the job, and its GPU
   agentName  String?
   gpuName    String?

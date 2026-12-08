@@ -7,6 +7,7 @@ import {
   createJobSchema,
   dockerArchiveJobSchema,
   listJobsQuerySchema,
+  runCommandSchema,
 } from '../schemas/jobs.schema.js';
 import * as jobsService from '../services/jobs.service.js';
 
@@ -61,6 +62,18 @@ export function createJobsController(deps: JobsDeps) {
         await rm(file.path, { force: true });
         throw err;
       }
+    },
+
+    /**
+     * POST /api/jobs/:id/commands — mini terminal: runs a command line next to the
+     * compiled program of the job, as a new job that goes straight to the queue.
+     */
+    async runCommand(req: Request<{ id: string }>, res: Response) {
+      const { command } = runCommandSchema.parse(req.body);
+      const job = await jobsService.runCommand(req.params.id, command, viewer(req));
+      jobChanged(job.id, job.status);
+      deps.onJobQueued?.(job.id);
+      res.status(201).location(`/api/jobs/${job.id}`).json(job);
     },
 
     /** GET /api/jobs — lists jobs, newest first, with optional ?status= and ?limit= */

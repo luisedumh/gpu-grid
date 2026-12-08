@@ -71,6 +71,24 @@ describe('runJob (CUDA)', () => {
     });
   });
 
+  it('passes the command of the mini terminal to the runner', async () => {
+    const { fetch } = fakeFetch(200);
+    let received: RunOptions | null = null;
+    const deps: JobDeps = {
+      ...baseDeps,
+      fetch,
+      runBinary: async (options) => {
+        received = options;
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 1, timedOut: false };
+      },
+    };
+
+    await runJob({ ...job, kind: 'CUDA', command: './program 1000' }, deps);
+
+    assert.equal(received!.command, './program 1000');
+    assert.equal(received!.binaryName, 'program');
+  });
+
   it('reports a failed download as an agent error instead of throwing', async () => {
     const { fetch } = fakeFetch(404);
     const deps: JobDeps = {
