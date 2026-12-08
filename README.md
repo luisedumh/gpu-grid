@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/luisedumh/gpu-grid/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/luisedumh/gpu-grid/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/luisedumh/gpu-grid/branch/develop/graph/badge.svg)](https://codecov.io/gh/luisedumh/gpu-grid)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=luisedumh_gpu-grid&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=luisedumh_gpu-grid)
 
 Distributed GPU computing platform. Clients submit CUDA programs from the browser;
 the platform compiles them and runs them on idle GPUs offered by providers.
@@ -60,6 +61,14 @@ Every push and every pull request runs `.github/workflows/ci.yml` in GitHub Acti
    `nvcc` compiler and an agent in simulation mode (GitHub has no GPU, so the `@gpu`
    test runs only on a machine with one). The summary of each run shows the result of
    every job and the coverage; the reports can be downloaded from the run.
+
+### Code quality (SonarCloud)
+
+When every test has passed, the job **3 · SonarCloud** analyses the code of the three parts
+with [SonarCloud](https://sonarcloud.io/project/overview?id=luisedumh_gpu-grid): bugs,
+vulnerabilities, security hotspots, code smells, duplications and coverage (the same lcov
+reports as Codecov). In pull requests it comments on the new issues. The settings are in
+`sonar-project.properties`; the token is the `SONAR_TOKEN` secret of the repository.
 
 ### Coverage (Codecov)
 
