@@ -362,3 +362,61 @@ describe('fault tolerance', () => {
     expect(failed.stderr).toMatch(/Gave up after 3 attempts/);
   });
 });
+
+describe('jobs run by the machines', () => {
+  /** Runs a job on an agent until it is COMPLETED. */
+  async function runOn(agentName: string, jobName: string) {
+    const job = await createQueuedJob(jobName);
+    const agent = await connectAgent(agentName);
+    await agent.nextJob();
+    agent.ws.send(
+      JSON.stringify({
+        type: 'result',
+        jobId: job.id,
+        exitCode: 0,
+        stdout: 'ok',
+        stderr: '',
+        durationMs: 25,
+        timedOut: false,
+      }),
+    );
+    await waitFor(async () => (await jobStatus(job.id)) === 'COMPLETED');
+    agent.ws.terminate();
+    await waitFor(() => scheduler.listAgents().length === 0);
+    return job;
+  }
+
+  it('writes down which machine and GPU ran each job', async () => {
+    const job = await runOn('lab-pc', 'Matrix');
+
+    const saved = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(saved).toMatchObject({ agentName: 'lab-pc', gpuName: 'Fake GPU' });
+  });
+
+  it('lists the jobs that ran on the machines, the most recent first', async () => {
+    await runOn('lab-pc', 'First');
+    await runOn('laptop', 'Second');
+    await createQueuedJob('Never ran');
+
+    const response = await fetch(`${baseUrl}/api/agents/jobs`, {
+      headers: { Cookie: await sessionCookie(await createUser('PROVIDER')) },
+    });
+    const jobs = await response.json();
+
+    expect(jobs).toMatchObject([
+      { name: 'Second', agentName: 'laptop', gpuName: 'Fake GPU', status: 'COMPLETED' },
+      { name: 'First', agentName: 'lab-pc', status: 'COMPLETED', durationMs: 25 },
+    ]);
+    // Providers do not see the code, the output or who sent the job
+    expect(jobs[0]).not.toHaveProperty('stdout');
+    expect(jobs[0]).not.toHaveProperty('sourceCode');
+    expect(jobs[0]).not.toHaveProperty('clientId');
+  });
+
+  it('only lists them to providers and administrators', async () => {
+    const asClient = { Cookie: await sessionCookie(await createUser('CLIENT')) };
+
+    expect((await fetch(`${baseUrl}/api/agents/jobs`)).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/agents/jobs`, { headers: asClient })).status).toBe(403);
+  });
+});

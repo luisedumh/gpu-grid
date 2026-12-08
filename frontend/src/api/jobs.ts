@@ -42,6 +42,9 @@ export interface Job {
   stderr: string | null;
   exitCode: number | null;
   durationMs: number | null;
+  /** Provider machine that ran the job, and its GPU (null until it starts running). */
+  agentName?: string | null;
+  gpuName?: string | null;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
