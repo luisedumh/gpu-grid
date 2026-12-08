@@ -1,0 +1,42 @@
+# Codecov: coverage of the three parts of GPU Grid, uploaded by the CI (ci.yml).
+coverage:
+  precision: 1
+  round: down
+  status:
+    # The whole project: it may not lose more than 1 point of coverage
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    # The new or changed lines of each pull request should be 70 % covered. Informational:
+    # Codecov shows it in the pull request, but it does not count as a failed check
+    patch:
+      default:
+        target: 70%
+        informational: true
+
+# One flag per part, so each one has its own percentage. The frontend and the agent are
+# measured in one job and the backend in another: carryforward keeps the last figure of a
+# part when a run did not upload it (for example, if its job was cancelled).
+flags:
+  backend:
+    paths: [backend/src/]
+    carryforward: true
+  frontend:
+    paths: [frontend/src/]
+    carryforward: true
+  agent:
+    paths: [agent/src/]
+    carryforward: true
+
+# Comment in each pull request with the change of coverage, per part
+comment:
+  layout: 'condensed_header, diff, flags, files'
+  behavior: default
+  require_changes: false
+
+ignore:
+  - '**/*.test.ts'
+  - '**/*.test.tsx'
+  - 'backend/src/generated'
+  - 'e2e'
