@@ -147,6 +147,9 @@ export const createJobSchema = z.preprocess(
   z.discriminatedUnion('kind', [cudaJobSchema, dockerJobSchema]),
 );
 
+/** The two kinds of job body, without the default "kind": for the API documentation (docs/openapi.ts). */
+export const jobBodySchemas = { cuda: cudaJobSchema, docker: dockerJobSchema };
+
 export type CreateJobInput = z.infer<typeof createJobSchema>;
 
 /**

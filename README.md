@@ -30,6 +30,15 @@ Useful commands:
 
 - `frontend/` — web interface (React, TypeScript, Vite, Tailwind)
 
+## API documentation
+
+With the backend running, the whole REST API is described at
+[localhost:3000/api/docs](http://localhost:3000/api/docs) (Swagger UI): every route, what
+it receives and answers, and a _Try it out_ button to call it from the browser (log in
+first with `POST /api/auth/login`). The OpenAPI 3.1 file is at `/api/docs/openapi.json`;
+it is written in `backend/src/docs/openapi.ts`, and its request bodies come from the same
+Zod schemas that validate them. A new route must be added there too (a test checks it).
+
 ## Deployment
 
 The whole platform (database, backend and Nginx) runs on one machine with Docker Compose:
