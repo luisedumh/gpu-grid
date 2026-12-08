@@ -58,6 +58,13 @@ export function JobDetail({ jobId }: { jobId: string }) {
           <Info label="Finished" value={formatDateTime(job.finishedAt)} />
           <Info label="Time limit" value={`${job.timeoutSeconds} s`} />
           <Info label="Attempts" value={job.attempts} />
+          {job.agentName && (
+            <Info
+              wide
+              label="Ran on"
+              value={job.gpuName ? `${job.agentName} · ${job.gpuName}` : job.agentName}
+            />
+          )}
         </dl>
 
         {job.kind === 'DOCKER' && (
@@ -102,9 +109,9 @@ function Panel({ children }: { children: ReactNode }) {
   );
 }
 
-function Info({ label, value }: { label: string; value: ReactNode }) {
+function Info({ label, value, wide }: { label: string; value: ReactNode; wide?: boolean }) {
   return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2">
+    <div className={`rounded-lg bg-slate-50 px-3 py-2 ${wide ? 'col-span-2' : ''}`}>
       <dt className="text-[11px] text-slate-500">{label}</dt>
       <dd className="mt-0.5 text-sm font-semibold">{value}</dd>
     </div>

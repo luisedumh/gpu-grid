@@ -3,6 +3,7 @@
  * Mirrors what backend/src/agents/scheduler.ts returns in listAgents().
  */
 import { request } from './http.ts';
+import type { JobKind, JobStatus } from './jobs.ts';
 
 export interface Gpu {
   name: string;
@@ -25,4 +26,22 @@ export interface Agent {
 
 export function getAgents(): Promise<Agent[]> {
   return request<Agent[]>('/api/agents');
+}
+
+/** A job that ran (or is running) on a provider machine: no code, output or owner. */
+export interface ExecutedJob {
+  id: string;
+  name: string;
+  kind: JobKind;
+  status: JobStatus;
+  agentName: string;
+  gpuName: string | null;
+  durationMs: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+/** The last jobs that ran on the machines, the most recent first. */
+export function getExecutedJobs(limit = 20): Promise<ExecutedJob[]> {
+  return request<ExecutedJob[]>(`/api/agents/jobs?limit=${limit}`);
 }
