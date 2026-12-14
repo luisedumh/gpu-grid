@@ -37,10 +37,12 @@ describe('API documentation', () => {
         'GET /api/jobs',
         'POST /api/jobs',
         'POST /api/jobs/docker-archive',
+        'GET /api/jobs/stats',
         'GET /api/jobs/{id}',
         'POST /api/jobs/{id}/commands',
         'GET /api/agents',
         'GET /api/agents/jobs',
+        'GET /api/agents/stats',
         'GET /api/agent/jobs/{id}/binary',
         'GET /api/agent/jobs/{id}/archive',
       ].sort(),
@@ -60,6 +62,24 @@ describe('API documentation', () => {
     expect(schemas.CommandBody.properties.command.maxLength).toBe(JOB_LIMITS.commandMaxLength);
     // "kind" is optional for CUDA jobs: without it, a job is CUDA
     expect(schemas.CudaJobBody.required).toEqual(['name']);
+  });
+
+  it('documents the filters of the lists and the dashboards from their validation', async () => {
+    const { paths } = await openApi();
+    const names = (route: string) =>
+      paths[route].get.parameters.map((parameter: { name: string }) => parameter.name);
+
+    expect(names('/api/jobs')).toEqual(
+      expect.arrayContaining(['q', 'status', 'kind', 'from', 'to', 'sort', 'page', 'limit']),
+    );
+    expect(names('/api/agents/jobs')).toContain('agent');
+    expect(names('/api/jobs/stats')).toEqual(['days', 'tz']);
+    // Every parameter is explained
+    for (const route of ['/api/jobs', '/api/agents/jobs', '/api/agents/stats']) {
+      for (const parameter of paths[route].get.parameters) {
+        expect(parameter.description, `${route} ${parameter.name}`).toBeTruthy();
+      }
+    }
   });
 
   it('every reference points to a schema that exists', async () => {

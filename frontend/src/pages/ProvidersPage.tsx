@@ -1,21 +1,47 @@
 import { Cpu, Loader2 } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import type { Agent, ExecutedJob } from '../api/agents.ts';
+import type { Agent, ExecutedJob, ProviderStats } from '../api/agents.ts';
+import { BarChart } from '../components/BarChart.tsx';
+import { DaysSelect } from '../components/DaysSelect.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { JobFiltersBar } from '../components/JobFiltersBar.tsx';
 import { JobStatusBadge } from '../components/JobStatusBadge.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
+import { Pagination } from '../components/Pagination.tsx';
+import { Panel, ShareBar } from '../components/Panel.tsx';
 import { StatCard } from '../components/StatCard.tsx';
-import { useAgents } from '../hooks/useAgents.ts';
-import { formatDuration, formatRelativeTime } from '../lib/format.ts';
+import {
+  EXECUTED_JOBS_PER_PAGE,
+  useAgents,
+  useExecutedJobs,
+  useProviderStats,
+} from '../hooks/useAgents.ts';
+import { CHART_COLORS } from '../lib/charts.ts';
+import { browserTimeZone, EMPTY_FILTERS, hasFilters, type JobFilters } from '../lib/filters.ts';
+import {
+  formatDateTimeShort,
+  formatDuration,
+  formatPercent,
+  formatRelativeTime,
+  formatTotalTime,
+} from '../lib/format.ts';
 import { useAppSelector } from '../store/hooks.ts';
 
+const GPU_SERIES = [{ key: 'gpuMs', label: 'GPU time', color: CHART_COLORS.brand }];
+const JOBS_SERIES = [{ key: 'jobs', label: 'Jobs started', color: CHART_COLORS.brand }];
+
 /**
- * Summary of the provider machines connected right now (how many there are, their GPUs
- * and which ones are running a job) and the last jobs they ran. It updates by itself
- * (see useAgents).
+ * Dashboard of the providers: the machines connected right now (how many there are, their
+ * GPUs and which ones are running a job), the accumulated use of each GPU, and the jobs
+ * the machines ran, with search and filters. It updates by itself (see useAgents).
  */
 export function ProvidersPage() {
-  const { agents, jobs, error } = useAgents();
+  const { agents, error } = useAgents();
+  const [days, setDays] = useState(14);
+  const { data: stats } = useProviderStats(days, browserTimeZone());
+  const [filters, setFilters] = useState<JobFilters>(EMPTY_FILTERS);
+  const { data: executed } = useExecutedJobs(filters);
   // Administrators may open any job; providers only see what ran on the machines
   const isAdmin = useAppSelector((state) => state.auth.user?.role === 'ADMIN');
   const list = agents ?? [];
@@ -24,7 +50,11 @@ export function ProvidersPage() {
 
   return (
     <>
-      <PageHeader title="Providers" subtitle="Machines currently offering their GPUs" />
+      <PageHeader
+        title="Providers"
+        subtitle="Machines offering their GPUs, how much they have been used and what they ran"
+        actions={<DaysSelect value={days} onChange={setDays} />}
+      />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-6">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <StatCard label="Machines online" value={list.length} />
@@ -57,7 +87,33 @@ export function ProvidersPage() {
           </ul>
         )}
 
-        {jobs.length > 0 && <ExecutedJobs jobs={jobs} linkToJobs={isAdmin} />}
+        {stats && stats.totals.jobs > 0 && <GpuUsage stats={stats} days={days} />}
+
+        {executed && (executed.total > 0 || hasFilters(filters)) && (
+          <Panel title="Jobs run on the machines">
+            <div className="space-y-3">
+              <JobFiltersBar
+                filters={filters}
+                onChange={(changes) => setFilters((old) => ({ ...old, page: 1, ...changes }))}
+                machines={machineNames(list, stats)}
+                searchPlaceholder="Search by name, id or machine"
+              />
+              {executed.jobs.length > 0 ? (
+                <ExecutedJobs jobs={executed.jobs} linkToJobs={isAdmin} />
+              ) : (
+                <p className="py-6 text-center text-sm text-slate-500">
+                  No jobs match the search. Try other filters or clear them.
+                </p>
+              )}
+              <Pagination
+                page={filters.page}
+                limit={EXECUTED_JOBS_PER_PAGE}
+                total={executed.total}
+                onPage={(page) => setFilters((old) => ({ ...old, page }))}
+              />
+            </div>
+          </Panel>
+        )}
       </div>
     </>
   );
@@ -103,13 +159,110 @@ function MachineCard({ agent }: { agent: Agent }) {
   );
 }
 
+/** Every machine the filter can choose: those connected now and those that ran jobs before. */
+function machineNames(agents: Agent[], stats: ProviderStats | null) {
+  const names = new Set([
+    ...agents.map((agent) => agent.name),
+    ...(stats?.gpus.map((gpu) => gpu.agentName) ?? []),
+  ]);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** Accumulated use of the GPUs: totals, use per day and per GPU of each machine. */
+function GpuUsage({ stats, days }: Readonly<{ stats: ProviderStats; days: number }>) {
+  const { totals, gpus, byDay } = stats;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatCard
+          label="GPU time given"
+          value={formatTotalTime(totals.gpuMs)}
+          tone="text-brand-600"
+          hint="Added up over every job"
+        />
+        <StatCard label="Jobs run" value={totals.jobs} hint={`${totals.running} running now`} />
+        <StatCard
+          label="Success rate"
+          value={formatPercent(totals.successRate)}
+          tone="text-emerald-600"
+          hint={`${totals.completed} completed · ${totals.errors} with errors`}
+        />
+        <StatCard
+          label="Average job"
+          value={formatTotalTime(totals.avgDurationMs)}
+          hint="Time on the GPU"
+        />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Panel title={`GPU time per day · last ${days} days`}>
+          <BarChart
+            title="GPU time given per day"
+            series={GPU_SERIES}
+            format={formatTotalTime}
+            days={byDay.map((day) => ({ date: day.date, values: { gpuMs: day.gpuMs } }))}
+          />
+        </Panel>
+        <Panel title={`Jobs started per day · last ${days} days`}>
+          <BarChart
+            title="Jobs started per day"
+            series={JOBS_SERIES}
+            days={byDay.map((day) => ({ date: day.date, values: { jobs: day.jobs } }))}
+          />
+        </Panel>
+      </div>
+
+      <Panel title="Accumulated use of each GPU">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-slate-500">
+              <tr>
+                <th className="pb-2 font-semibold">Machine</th>
+                <th className="pb-2 font-semibold">Jobs</th>
+                <th className="pb-2 font-semibold">Completed</th>
+                <th className="pb-2 font-semibold">With errors</th>
+                <th className="pb-2 font-semibold">GPU time</th>
+                <th className="pb-2 font-semibold">Share</th>
+                <th className="pb-2 font-semibold">Last job</th>
+              </tr>
+            </thead>
+            <tbody>
+              {gpus.map((gpu) => (
+                <tr
+                  key={`${gpu.agentName}|${gpu.gpuName ?? ''}`}
+                  className="border-t border-slate-100"
+                >
+                  <td className="py-2">
+                    <div className="font-medium">{gpu.agentName}</div>
+                    {gpu.gpuName && <div className="text-xs text-slate-500">{gpu.gpuName}</div>}
+                  </td>
+                  <td className="py-2">{gpu.jobs}</td>
+                  <td className="py-2 text-emerald-700">{gpu.completed}</td>
+                  <td className="py-2 text-red-600">{gpu.errors}</td>
+                  <td className="py-2 font-semibold">{formatTotalTime(gpu.gpuMs)}</td>
+                  <td className="py-2">
+                    <ShareBar
+                      fraction={totals.gpuMs ? gpu.gpuMs / totals.gpuMs : 0}
+                      label={`Share of GPU time of ${gpu.agentName}`}
+                    />
+                  </td>
+                  <td className="py-2 whitespace-nowrap text-slate-500">
+                    {formatDateTimeShort(gpu.lastJobAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+    </>
+  );
+}
+
 /** The last jobs that ran on the machines: which machine and GPU, the result and how long. */
 function ExecutedJobs({ jobs, linkToJobs }: { jobs: ExecutedJob[]; linkToJobs: boolean }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white">
-      <h2 className="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">
-        Jobs run on the machines
-      </h2>
+    <div className="overflow-x-auto rounded-lg border border-slate-100">
       <table className="w-full text-sm">
         <thead className="bg-slate-50 text-left text-xs text-slate-500">
           <tr>
@@ -143,13 +296,14 @@ function ExecutedJobs({ jobs, linkToJobs }: { jobs: ExecutedJob[]; linkToJobs: b
                 <JobStatusBadge status={job.status} />
               </td>
               <td className="px-4 py-3 whitespace-nowrap">{formatDuration(job.durationMs)}</td>
-              <td className="px-4 py-3 whitespace-nowrap text-slate-500">
-                {formatRelativeTime(job.startedAt)}
+              <td className="px-4 py-3 whitespace-nowrap">
+                <time dateTime={job.startedAt}>{formatDateTimeShort(job.startedAt)}</time>
+                <div className="text-xs text-slate-400">{formatRelativeTime(job.startedAt)}</div>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-    </section>
+    </div>
   );
 }

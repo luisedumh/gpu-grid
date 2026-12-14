@@ -68,14 +68,50 @@ export interface ProjectFile {
 /** Lighter version of a job returned by the list endpoint (no code or outputs). */
 export type JobSummary = Pick<
   Job,
-  'id' | 'name' | 'status' | 'exitCode' | 'durationMs' | 'attempts' | 'createdAt' | 'finishedAt'
+  | 'id'
+  | 'name'
+  | 'kind'
+  | 'status'
+  | 'exitCode'
+  | 'durationMs'
+  | 'attempts'
+  | 'agentName'
+  | 'gpuName'
+  | 'parentJobId'
+  | 'createdAt'
+  | 'startedAt'
+  | 'finishedAt'
 >;
 
-/** Answer of GET /api/jobs. */
+/** Answer of GET /api/jobs: one page of the jobs that match the filters. */
 export interface JobList {
   jobs: JobSummary[];
-  /** Number of jobs in each status, over all jobs (not only the ones listed). */
+  /** Number of jobs in each status, over all jobs (without filters). */
   counts: Record<JobStatus, number>;
+  /** Jobs that match the filters, in all the pages. */
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** Figures of the dashboard of a client (GET /api/jobs/stats). Times in milliseconds. */
+export interface ClientStats {
+  totals: {
+    jobs: number;
+    completed: number;
+    errors: number;
+    inProgress: number;
+    /** GPU time used, adding up every job. */
+    gpuMs: number;
+    avgDurationMs: number | null;
+    /** % of the jobs that ended well, of those that have ended (null if none yet). */
+    successRate: number | null;
+  };
+  byKind: Record<JobKind, number>;
+  /** Machines that ran the jobs, the most used first. */
+  machines: { agentName: string; jobs: number; gpuMs: number }[];
+  /** Jobs sent each day ("2026-12-14"), oldest first. */
+  byDay: { date: string; completed: number; errors: number; other: number; gpuMs: number }[];
 }
 
 /** Every status, in the order a job goes through them. */
@@ -181,6 +217,12 @@ export function hasProgram(job: Pick<Job, 'kind' | 'status'>) {
     job.kind !== 'DOCKER' &&
     (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'TIMED_OUT')
   );
+}
+
+/** The figures of the user's dashboard, with the days of the charts in their time zone. */
+export function getJobStats(days: number, timeZone: string) {
+  const query = new URLSearchParams({ days: String(days), tz: timeZone });
+  return request<ClientStats>(`/api/jobs/stats?${query}`);
 }
 
 export function getJob(id: string) {

@@ -25,5 +25,9 @@ test.describe('Providers', () => {
     const row = page.getByRole('row', { name: new RegExp(name) });
     await expect(row).toContainText('Simulated GPU (no hardware)');
     await expect(row).toContainText('Completed');
+
+    // ...and the GPU time that the machines have given, added up
+    await expect(page.getByText('Accumulated use of each GPU')).toBeVisible();
+    await expect(page.getByText('GPU time given', { exact: true })).toBeVisible();
   });
 });

@@ -1,55 +1,27 @@
-import { useEffect, useState } from 'react';
-import { getAgents, getExecutedJobs, type Agent, type ExecutedJob } from '../api/agents.ts';
-import { onReconnect, subscribeToAgents } from '../realtime/socket.ts';
+import { getAgents, getExecutedJobs, getProviderStats } from '../api/agents.ts';
+import { filtersToQuery, type JobFilters } from '../lib/filters.ts';
+import { subscribeToAgents } from '../realtime/socket.ts';
+import { useLive } from './useLive.ts';
 
-/** In case a change is missed (connection lost), the list is also refreshed now and then. */
-export const AGENTS_SAFETY_REFRESH_MS = 30_000;
-
-/** Several changes in a row (a job ends and the next one starts) cause a single refresh. */
-const DEBOUNCE_MS = 200;
+/** Jobs per page in the list of jobs run by the machines. */
+export const EXECUTED_JOBS_PER_PAGE = 20;
 
 /**
- * The provider machines connected right now and the last jobs they ran. The backend
- * announces every change in real time (Socket.IO): a machine connects, disconnects,
- * starts or finishes a job.
+ * The provider machines connected right now. The backend announces every change in real
+ * time (Socket.IO): a machine connects, disconnects, starts or finishes a job.
  */
 export function useAgents() {
-  const [agents, setAgents] = useState<Agent[] | null>(null);
-  const [jobs, setJobs] = useState<ExecutedJob[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { data, error } = useLive(getAgents, subscribeToAgents, 'agents');
+  return { agents: data, error };
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    let debounce: ReturnType<typeof setTimeout> | undefined;
+/** One page of the jobs run by the machines that match the filters. */
+export function useExecutedJobs(filters: JobFilters) {
+  const query = filtersToQuery(filters, EXECUTED_JOBS_PER_PAGE);
+  return useLive(() => getExecutedJobs(query), subscribeToAgents, query.toString());
+}
 
-    const load = async () => {
-      try {
-        const [list, executed] = await Promise.all([getAgents(), getExecutedJobs()]);
-        if (cancelled) return;
-        setAgents(list);
-        setJobs(executed);
-        setError(null);
-      } catch (err) {
-        if (!cancelled) setError((err as Error).message);
-      }
-    };
-    const refreshSoon = () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(() => void load(), DEBOUNCE_MS);
-    };
-
-    void load();
-    const stopUpdates = subscribeToAgents(refreshSoon);
-    const stopReconnect = onReconnect(refreshSoon);
-    const timer = setInterval(() => void load(), AGENTS_SAFETY_REFRESH_MS);
-    return () => {
-      cancelled = true;
-      stopUpdates();
-      stopReconnect();
-      clearInterval(timer);
-      clearTimeout(debounce);
-    };
-  }, []);
-
-  return { agents, jobs, error };
+/** Accumulated use of the GPUs of the machines, with the days in the user's time zone. */
+export function useProviderStats(days: number, timeZone: string) {
+  return useLive(() => getProviderStats(days, timeZone), subscribeToAgents, `${days}|${timeZone}`);
 }

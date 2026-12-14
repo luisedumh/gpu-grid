@@ -5,6 +5,7 @@ import { RequireAuth } from './auth/RequireAuth.tsx';
 import { homePathFor } from './auth/roles.ts';
 import { AppLayout } from './layout/AppLayout.tsx';
 import { AuthPage } from './pages/AuthPage.tsx';
+import { DashboardPage } from './pages/DashboardPage.tsx';
 import { JobsPage } from './pages/JobsPage.tsx';
 import { NewJobPage } from './pages/NewJobPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
@@ -52,6 +53,14 @@ export default function App() {
           element={
             <RequireAuth roles={['CLIENT', 'ADMIN']}>
               <NewJobPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="dashboard"
+          element={
+            <RequireAuth roles={['CLIENT', 'ADMIN']}>
+              <DashboardPage />
             </RequireAuth>
           }
         />

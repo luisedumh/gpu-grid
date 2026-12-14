@@ -403,8 +403,9 @@ describe('jobs run by the machines', () => {
     const response = await fetch(`${baseUrl}/api/agents/jobs`, {
       headers: { Cookie: await sessionCookie(await createUser('PROVIDER')) },
     });
-    const jobs = await response.json();
+    const { jobs, total } = await response.json();
 
+    expect(total).toBe(2);
     expect(jobs).toMatchObject([
       { name: 'Second', agentName: 'laptop', gpuName: 'Fake GPU', status: 'COMPLETED' },
       { name: 'First', agentName: 'lab-pc', status: 'COMPLETED', durationMs: 25 },
