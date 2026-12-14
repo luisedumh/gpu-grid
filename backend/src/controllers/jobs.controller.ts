@@ -8,8 +8,10 @@ import {
   dockerArchiveJobSchema,
   listJobsQuerySchema,
   runCommandSchema,
+  statsQuerySchema,
 } from '../schemas/jobs.schema.js';
 import * as jobsService from '../services/jobs.service.js';
+import { clientStats } from '../services/stats.service.js';
 
 /** What the jobs API needs from the rest of the system. */
 export interface JobsDeps {
@@ -76,10 +78,19 @@ export function createJobsController(deps: JobsDeps) {
       res.status(201).location(`/api/jobs/${job.id}`).json(job);
     },
 
-    /** GET /api/jobs — lists jobs, newest first, with optional ?status= and ?limit= */
+    /**
+     * GET /api/jobs — one page of the user's jobs, with optional search, filters and order:
+     * ?q=&status=&kind=&from=&to=&sort=&page=&limit=
+     */
     async list(req: Request, res: Response) {
       const query = listJobsQuerySchema.parse(req.query);
       res.json(await jobsService.listJobs(query, viewer(req)));
+    },
+
+    /** GET /api/jobs/stats?days=14&tz=Europe/Madrid — figures of the user's dashboard. */
+    async stats(req: Request, res: Response) {
+      const query = statsQuerySchema.parse(req.query);
+      res.json(await clientStats(query, viewer(req)));
     },
 
     /** GET /api/jobs/:id — returns the current state of a job. */

@@ -1,11 +1,14 @@
 import type { SessionUser } from '../auth/session.js';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, NotFoundError } from '../lib/http-error.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { JobStatus } from '../generated/prisma/enums.js';
 import {
   JOB_LIMITS,
   type CreateJobInput,
   type DockerArchiveJobInput,
+  type ExecutedJobsQuery,
+  type JobSort,
   type ListJobsQuery,
   type ProjectFile,
 } from '../schemas/jobs.schema.js';
@@ -47,12 +50,16 @@ const jobSummaryFields = {
   exitCode: true,
   durationMs: true,
   attempts: true,
+  agentName: true,
+  gpuName: true,
+  parentJobId: true,
   createdAt: true,
+  startedAt: true,
   finishedAt: true,
 } as const;
 
 /** Jobs a user may see: administrators see every job, everyone else only their own. */
-function visibleTo(viewer: SessionUser) {
+export function visibleTo(viewer: SessionUser) {
   return viewer.role === 'ADMIN' ? {} : { clientId: viewer.id };
 }
 
@@ -171,51 +178,116 @@ export async function getJob(id: string, viewer: SessionUser) {
   return { ...rest, files: hasCode ? jobFiles({ sourceCode, files }) : [] };
 }
 
-/**
- * Most recent jobs first, optionally filtered by status, plus how many jobs
- * there are in each status (over all the viewer's jobs, not just this page).
- */
-export async function listJobs({ status, limit }: ListJobsQuery, viewer: SessionUser) {
-  const visible = visibleTo(viewer);
-  const [jobs, groups] = await Promise.all([
-    prisma.job.findMany({
-      where: status ? { ...visible, status } : visible,
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      select: jobSummaryFields,
-    }),
-    prisma.job.groupBy({ by: ['status'], where: visible, _count: { _all: true } }),
-  ]);
+/** Filters shared by the lists of clients and providers. */
+type ListFilters = Pick<ListJobsQuery, 'q' | 'status' | 'kind' | 'from' | 'to'>;
 
-  // Start every status at 0, so statuses without jobs also appear
-  const counts = Object.fromEntries(Object.values(JobStatus).map((s) => [s, 0])) as Record<
+/**
+ * Conditions of the filters of a list. The search looks in the name of the job, the start
+ * of its id (the 8 characters shown in the lists) and the machine that ran it.
+ * The dates apply to `dateField`: when the job was sent (clients) or started (providers).
+ */
+function filtersWhere(
+  { q, status, kind, from, to }: ListFilters,
+  dateField: 'createdAt' | 'startedAt',
+): Prisma.JobWhereInput {
+  const where: Prisma.JobWhereInput = {};
+  if (q) {
+    where.OR = [
+      { name: { contains: q, mode: 'insensitive' } },
+      { id: { startsWith: q.toLowerCase() } },
+      { agentName: { contains: q, mode: 'insensitive' } },
+    ];
+  }
+  if (status?.length) where.status = { in: status };
+  if (kind) where.kind = kind;
+  if (from || to) where[dateField] = { gte: from, lt: to };
+  return where;
+}
+
+/** Order of each sort option. Jobs without a duration (not run yet) always go last. */
+function orderBy(
+  sort: JobSort,
+  dateField: 'createdAt' | 'startedAt',
+): Prisma.JobOrderByWithRelationInput[] {
+  switch (sort) {
+    case 'oldest':
+      return [{ [dateField]: 'asc' }];
+    case 'longest':
+      return [{ durationMs: { sort: 'desc', nulls: 'last' } }, { [dateField]: 'desc' }];
+    case 'shortest':
+      return [{ durationMs: { sort: 'asc', nulls: 'last' } }, { [dateField]: 'desc' }];
+    case 'name':
+      return [{ name: 'asc' }, { [dateField]: 'desc' }];
+    default:
+      return [{ [dateField]: 'desc' }];
+  }
+}
+
+/** Every status, starting at 0, so that statuses without jobs also appear. */
+export function emptyCounts() {
+  return Object.fromEntries(Object.values(JobStatus).map((s) => [s, 0])) as Record<
     JobStatus,
     number
   >;
-  for (const group of groups) counts[group.status] = group._count._all;
-
-  return { jobs, counts };
 }
 
 /**
- * Jobs that have run on the provider machines, the most recent first (Providers page).
- * Only what the providers need: not the code, the output or who sent them.
+ * One page of the viewer's jobs that match the filters, how many match in total, and
+ * how many jobs there are in each status (over all the viewer's jobs, without filters).
  */
-export function listExecutedJobs(limit: number) {
-  return prisma.job.findMany({
-    where: { agentName: { not: null } },
-    orderBy: { startedAt: 'desc' },
-    take: limit,
-    select: {
-      id: true,
-      name: true,
-      kind: true,
-      status: true,
-      agentName: true,
-      gpuName: true,
-      durationMs: true,
-      startedAt: true,
-      finishedAt: true,
-    },
-  });
+export async function listJobs(query: ListJobsQuery, viewer: SessionUser) {
+  const { sort, page, limit } = query;
+  const visible = visibleTo(viewer);
+  const where = { ...visible, ...filtersWhere(query, 'createdAt') };
+  const [jobs, total, groups] = await Promise.all([
+    prisma.job.findMany({
+      where,
+      orderBy: orderBy(sort, 'createdAt'),
+      skip: (page - 1) * limit,
+      take: limit,
+      select: jobSummaryFields,
+    }),
+    prisma.job.count({ where }),
+    prisma.job.groupBy({ by: ['status'], where: visible, _count: { _all: true } }),
+  ]);
+
+  const counts = emptyCounts();
+  for (const group of groups) counts[group.status] = group._count._all;
+
+  return { jobs, counts, total, page, limit };
+}
+
+/**
+ * Jobs that have run on the provider machines, the most recent first (Providers page),
+ * with the same filters as My jobs plus the machine. Only what the providers need:
+ * not the code, the output or who sent them.
+ */
+export async function listExecutedJobs(query: ExecutedJobsQuery) {
+  const { agent, sort, page, limit } = query;
+  const where: Prisma.JobWhereInput = {
+    ...filtersWhere(query, 'startedAt'),
+    // Only jobs that a machine has taken; a given machine if asked
+    agentName: agent ?? { not: null },
+  };
+  const [jobs, total] = await Promise.all([
+    prisma.job.findMany({
+      where,
+      orderBy: orderBy(sort, 'startedAt'),
+      skip: (page - 1) * limit,
+      take: limit,
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        status: true,
+        agentName: true,
+        gpuName: true,
+        durationMs: true,
+        startedAt: true,
+        finishedAt: true,
+      },
+    }),
+    prisma.job.count({ where }),
+  ]);
+  return { jobs, total, page, limit };
 }

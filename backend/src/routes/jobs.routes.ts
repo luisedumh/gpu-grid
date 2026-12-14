@@ -24,6 +24,8 @@ export function createJobsRouter(deps: JobsDeps) {
   // Mini terminal: commands on the compiled program of a job
   router.post('/:id/commands', requireAuth('CLIENT', 'ADMIN'), controller.runCommand);
   router.get('/', requireAuth(), controller.list);
+  // Dashboard of the user (before /:id, or "stats" would be taken as the id of a job)
+  router.get('/stats', requireAuth(), controller.stats);
   router.get('/:id', requireAuth(), controller.get);
 
   return router;

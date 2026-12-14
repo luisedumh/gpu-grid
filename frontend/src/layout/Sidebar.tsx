@@ -1,4 +1,12 @@
-import { Code2, Cpu, ListChecks, LogOut, UserRound, type LucideIcon } from 'lucide-react';
+import {
+  Code2,
+  Cpu,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  UserRound,
+  type LucideIcon,
+} from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import type { Role } from '../api/auth.ts';
 import { ROLE_LABELS } from '../auth/roles.ts';
@@ -16,6 +24,7 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['CLIENT', 'ADMIN'] },
   { to: '/jobs/new', label: 'New job', icon: Code2, roles: ['CLIENT', 'ADMIN'] },
   { to: '/jobs', label: 'My jobs', icon: ListChecks, roles: ['CLIENT', 'PROVIDER', 'ADMIN'] },
   { to: '/providers', label: 'Providers', icon: Cpu, roles: ['PROVIDER', 'ADMIN'] },

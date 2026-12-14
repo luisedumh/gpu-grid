@@ -31,6 +31,20 @@ Useful commands:
 
 - `frontend/` — web interface (React, TypeScript, Vite, Tailwind)
 
+## Dashboards and search
+
+- **Dashboard** (clients and administrators): jobs sent and how they ended, success rate,
+  GPU time used, jobs and GPU time per day, type of jobs and machines that ran them
+  (`GET /api/jobs/stats`).
+- **My jobs**: search by name, id or machine; filters by status, type and dates; order;
+  pages; date and time of each job. The summary cards filter the list too.
+- **Providers**: besides the machines connected now, the accumulated use of each GPU of
+  each machine, GPU time and jobs per day (`GET /api/agents/stats`), and the jobs run with
+  the same search and filters plus the machine.
+
+The days of the charts follow the time zone of the browser (`?tz=`), and every figure
+updates by itself in real time.
+
 ## API documentation
 
 With the backend running, the whole REST API is described at

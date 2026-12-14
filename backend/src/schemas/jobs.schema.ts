@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isImageReference } from './image-reference.js';
-import { JobStatus } from '../generated/prisma/enums.js';
+import { JobKind, JobStatus } from '../generated/prisma/enums.js';
 
 /** Limits shared by validation and documentation. */
 export const JOB_LIMITS = {
@@ -158,18 +158,103 @@ export const dockerArchiveJobSchema = z.object({
 
 export type DockerArchiveJobInput = z.infer<typeof dockerArchiveJobSchema>;
 
-/** Query string accepted by GET /api/jobs, e.g. ?status=RUNNING&limit=20 */
-export const listJobsQuerySchema = z.object({
-  status: z.enum(JobStatus).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
+/** Orders in which the job lists can be sorted. */
+export const JOB_SORTS = ['newest', 'oldest', 'longest', 'shortest', 'name'] as const;
+export type JobSort = (typeof JOB_SORTS)[number];
+
+/** Groups of statuses that the lists accept as a single filter value. */
+export const STATUS_GROUPS = {
+  active: ['PENDING', 'COMPILING', 'QUEUED', 'RUNNING'],
+  errors: ['COMPILE_FAILED', 'FAILED', 'TIMED_OUT'],
+} as const satisfies Record<string, readonly JobStatus[]>;
+
+/**
+ * ?status= accepts a status (FAILED), several separated by commas (FAILED,TIMED_OUT)
+ * or a group (active, errors). It always becomes a list of statuses.
+ */
+const statusFilterSchema = z
+  .string()
+  .transform((raw, ctx) => {
+    const statuses = raw
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .flatMap((part): readonly string[] =>
+        Object.hasOwn(STATUS_GROUPS, part)
+          ? STATUS_GROUPS[part as keyof typeof STATUS_GROUPS]
+          : [part],
+      );
+    const unknown = statuses.find((status) => !Object.hasOwn(JobStatus, status));
+    if (unknown) {
+      ctx.addIssue({ code: 'custom', message: `Unknown status "${unknown}"` });
+      return z.NEVER;
+    }
+    return statuses as JobStatus[];
+  })
+  .optional();
+
+/** Text to search for: an empty box means no search. */
+const searchSchema = z
+  .string()
+  .trim()
+  .max(100, 'The search can have up to 100 characters')
+  .transform((text) => text || undefined)
+  .optional();
+
+/** Filters shared by the job lists of clients and providers. */
+const listFilters = {
+  q: searchSchema,
+  status: statusFilterSchema,
+  kind: z.enum(JobKind).optional(),
+  /** From this moment (included)... */
+  from: z.coerce.date().optional(),
+  /** ...until this moment (not included). The web sends the start of the day after the last one. */
+  to: z.coerce.date().optional(),
+  sort: z.enum(JOB_SORTS).default('newest'),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+};
+
+const fromBeforeTo = (query: { from?: Date; to?: Date }) =>
+  !query.from || !query.to || query.from < query.to;
+const fromBeforeToError = { message: '"from" must be before "to"', path: ['to'] };
+
+/** Query string accepted by GET /api/jobs, e.g. ?q=matrix&status=errors&kind=CUDA&page=2 */
+export const listJobsQuerySchema = z
+  .object({ ...listFilters, limit: z.coerce.number().int().min(1).max(100).default(50) })
+  .refine(fromBeforeTo, fromBeforeToError);
 
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
 
-/** Query string accepted by GET /api/agents/jobs, e.g. ?limit=20 */
-export const executedJobsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+/** Query string accepted by GET /api/agents/jobs: the same filters plus the machine. */
+export const executedJobsQuerySchema = z
+  .object({
+    ...listFilters,
+    agent: z.string().trim().min(1).max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine(fromBeforeTo, fromBeforeToError);
+
+export type ExecutedJobsQuery = z.infer<typeof executedJobsQuerySchema>;
+
+/** A time zone the server knows, e.g. "Atlantic/Canary". */
+function isTimeZone(zone: string) {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Query string of the dashboards, e.g. ?days=14&tz=Atlantic/Canary */
+export const statsQuerySchema = z.object({
+  /** How many days the daily charts show, ending today. */
+  days: z.coerce.number().int().min(1).max(90).default(14),
+  /** Time zone of the user, so that each job falls on the day it was for them. */
+  tz: z.string().max(64).refine(isTimeZone, 'Unknown time zone').default('UTC'),
 });
+
+export type StatsQuery = z.infer<typeof statsQuerySchema>;
 
 /** Body of POST /api/jobs/:id/commands (mini terminal), e.g. { "command": "./program 1000" } */
 export const runCommandSchema = z.object({

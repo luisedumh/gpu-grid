@@ -4,8 +4,10 @@ import {
   cleanProjectPath,
   createJobSchema,
   dockerArchiveJobSchema,
+  executedJobsQuerySchema,
   JOB_LIMITS,
   listJobsQuerySchema,
+  statsQuerySchema,
 } from '../../src/schemas/jobs.schema.js';
 
 describe('createJobSchema', () => {
@@ -35,10 +37,10 @@ describe('createJobSchema', () => {
 
 describe('listJobsQuerySchema', () => {
   it('returns 50 jobs by default and turns ?limit= into a number', () => {
-    expect(listJobsQuerySchema.parse({})).toEqual({ limit: 50 });
-    expect(listJobsQuerySchema.parse({ limit: '20', status: 'RUNNING' })).toEqual({
+    expect(listJobsQuerySchema.parse({})).toEqual({ limit: 50, page: 1, sort: 'newest' });
+    expect(listJobsQuerySchema.parse({ limit: '20', status: 'RUNNING' })).toMatchObject({
       limit: 20,
-      status: 'RUNNING',
+      status: ['RUNNING'],
     });
   });
 
@@ -158,5 +160,80 @@ describe('Docker jobs', () => {
     expect(createJobSchema.safeParse({ ...docker, kind: 'VM', image: 'ubuntu' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('filters of the job lists', () => {
+  it('accepts several statuses separated by commas, and the groups active and errors', () => {
+    expect(listJobsQuerySchema.parse({ status: 'FAILED, TIMED_OUT' }).status).toEqual([
+      'FAILED',
+      'TIMED_OUT',
+    ]);
+    expect(listJobsQuerySchema.parse({ status: 'errors' }).status).toEqual([
+      'COMPILE_FAILED',
+      'FAILED',
+      'TIMED_OUT',
+    ]);
+    expect(listJobsQuerySchema.parse({ status: 'active,COMPLETED' }).status).toEqual([
+      'PENDING',
+      'COMPILING',
+      'QUEUED',
+      'RUNNING',
+      'COMPLETED',
+    ]);
+  });
+
+  it('says which status is unknown, also for names of the language like "constructor"', () => {
+    for (const status of ['EXPLODED', 'constructor', 'COMPLETED,toString']) {
+      const result = listJobsQuerySchema.safeParse({ status });
+      expect(result.success, status).toBe(false);
+      expect(result.error?.issues[0].path).toEqual(['status']);
+    }
+  });
+
+  it('treats an empty search as no search, and limits its length', () => {
+    expect(listJobsQuerySchema.parse({ q: '   ' }).q).toBeUndefined();
+    expect(listJobsQuerySchema.parse({ q: ' matrix ' }).q).toBe('matrix');
+    expect(listJobsQuerySchema.safeParse({ q: 'x'.repeat(101) }).success).toBe(false);
+  });
+
+  it('reads the dates and requires "from" to be before "to"', () => {
+    const query = listJobsQuerySchema.parse({ from: '2026-12-01T00:00:00Z', to: '2026-12-02' });
+    expect(query.from).toEqual(new Date('2026-12-01T00:00:00Z'));
+    expect(listJobsQuerySchema.safeParse({ from: 'yesterday' }).success).toBe(false);
+    const reversed = listJobsQuerySchema.safeParse({ from: '2026-12-02', to: '2026-12-01' });
+    expect(reversed.error?.issues[0].path).toEqual(['to']);
+  });
+
+  it('only accepts the known orders and pages from 1', () => {
+    expect(listJobsQuerySchema.parse({ sort: 'longest', page: '3' })).toMatchObject({
+      sort: 'longest',
+      page: 3,
+    });
+    expect(listJobsQuerySchema.safeParse({ sort: 'random' }).success).toBe(false);
+    expect(listJobsQuerySchema.safeParse({ page: '0' }).success).toBe(false);
+  });
+
+  it('lets providers filter by machine, 20 jobs per page by default', () => {
+    expect(executedJobsQuerySchema.parse({ agent: ' lab-pc ' })).toMatchObject({
+      agent: 'lab-pc',
+      limit: 20,
+    });
+  });
+});
+
+describe('statsQuerySchema', () => {
+  it('shows 14 days in UTC by default', () => {
+    expect(statsQuerySchema.parse({})).toEqual({ days: 14, tz: 'UTC' });
+  });
+
+  it('accepts real time zones and between 1 and 90 days', () => {
+    expect(statsQuerySchema.parse({ days: '30', tz: 'Atlantic/Canary' })).toEqual({
+      days: 30,
+      tz: 'Atlantic/Canary',
+    });
+    expect(statsQuerySchema.safeParse({ tz: 'Mars/Olympus' }).success).toBe(false);
+    expect(statsQuerySchema.safeParse({ days: '0' }).success).toBe(false);
+    expect(statsQuerySchema.safeParse({ days: '91' }).success).toBe(false);
   });
 });

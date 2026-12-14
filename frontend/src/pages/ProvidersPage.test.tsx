@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Agent, ExecutedJob } from '../api/agents.ts';
+import type { Agent, ExecutedJob, ProviderStats } from '../api/agents.ts';
 import { emitAgentsUpdate } from '../test/fake-realtime.ts';
 import { provider, renderWithProviders } from '../test/utils.tsx';
 import { ProvidersPage } from './ProvidersPage.tsx';
@@ -17,20 +17,40 @@ function makeAgent(overrides: Partial<Agent> = {}): Agent {
   };
 }
 
+/** Figures of a platform where no job has run yet. */
+const NO_USE: ProviderStats = {
+  totals: {
+    jobs: 0,
+    completed: 0,
+    errors: 0,
+    running: 0,
+    gpuMs: 0,
+    avgDurationMs: null,
+    successRate: null,
+  },
+  gpus: [],
+  byDay: [],
+};
+
 /**
  * Fake backend: GET /api/agents answers each list in turn (the last one from then on),
- * and GET /api/agents/jobs answers the given executed jobs.
+ * GET /api/agents/jobs answers the given executed jobs and GET /api/agents/stats the figures.
  */
 function fakeAgents(...answers: Agent[][]) {
   return fakeBackend(answers, []);
 }
 
-function fakeBackend(answers: Agent[][], executed: ExecutedJob[]) {
+function fakeBackend(answers: Agent[][], executed: ExecutedJob[], stats = NO_USE) {
   let call = 0;
   const fetch = vi.fn(async (url: string) => {
-    const body = url.startsWith('/api/agents/jobs')
-      ? executed
-      : answers[Math.min(call++, answers.length - 1)];
+    let body: unknown;
+    if (url.startsWith('/api/agents/jobs')) {
+      body = { jobs: executed, total: executed.length, page: 1, limit: 20 };
+    } else if (url.startsWith('/api/agents/stats')) {
+      body = stats;
+    } else {
+      body = answers[Math.min(call++, answers.length - 1)];
+    }
     return new Response(JSON.stringify(body), { status: 200 });
   });
   vi.stubGlobal('fetch', fetch);
@@ -139,5 +159,75 @@ describe('ProvidersPage', () => {
 
     const link = await screen.findByRole('link', { name: 'Matrix multiplication' });
     expect(link).toHaveAttribute('href', '/jobs/job-1');
+  });
+
+  it('adds up the GPU time given by each GPU of each machine', async () => {
+    fakeBackend([[makeAgent()]], [makeExecutedJob()], {
+      totals: {
+        jobs: 12,
+        completed: 9,
+        errors: 3,
+        running: 0,
+        gpuMs: 5_400_000,
+        avgDurationMs: 450_000,
+        successRate: 75,
+      },
+      gpus: [
+        {
+          agentName: 'lab-pc-1',
+          gpuName: 'NVIDIA GeForce RTX 3060',
+          jobs: 8,
+          completed: 7,
+          errors: 1,
+          gpuMs: 4_050_000,
+          lastJobAt: '2026-12-14T10:30:00.000Z',
+        },
+        {
+          agentName: 'old-laptop',
+          gpuName: 'NVIDIA GeForce MX550',
+          jobs: 4,
+          completed: 2,
+          errors: 2,
+          gpuMs: 1_350_000,
+          lastJobAt: null,
+        },
+      ],
+      byDay: [
+        { date: '2026-12-13', jobs: 4, gpuMs: 1_800_000 },
+        { date: '2026-12-14', jobs: 8, gpuMs: 3_600_000 },
+      ],
+    });
+    renderWithProviders(<ProvidersPage />, { route: '/providers', user: provider });
+
+    await screen.findByText('Accumulated use of each GPU');
+    const stat = (label: string) => screen.getByText(label).nextElementSibling;
+    expect(stat('GPU time given')).toHaveTextContent('1 h 30 min');
+    expect(stat('Success rate')).toHaveTextContent('75 %');
+    const usage = within(screen.getByText('Accumulated use of each GPU').closest('section')!);
+    const first = within(usage.getByText('lab-pc-1').closest('tr')!);
+    expect(first.getByText('1 h 7 min')).toBeInTheDocument();
+    expect(first.getByRole('meter')).toHaveAttribute('aria-valuenow', '75');
+    // A machine that is not connected now can still be chosen in the filter
+    expect(screen.getByRole('option', { name: 'old-laptop' })).toBeInTheDocument();
+    // The data of the charts is also in a table, for screen readers
+    expect(screen.getByRole('table', { name: 'GPU time given per day' })).toBeInTheDocument();
+  });
+
+  it('asks for the jobs of the chosen machine and status', async () => {
+    const fetch = fakeBackend([[makeAgent()]], [makeExecutedJob()]);
+    renderWithProviders(<ProvidersPage />, { route: '/providers', user: provider });
+    await screen.findByText('Matrix multiplication');
+
+    fireEvent.change(screen.getByLabelText('Filter by machine'), {
+      target: { value: 'lab-pc-1' },
+    });
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'errors' } });
+
+    await waitFor(() => {
+      const urls = fetch.mock.calls.map(([url]) => url);
+      expect(
+        urls.some((url) => url.includes('agent=lab-pc-1') && url.includes('status=errors')),
+      ).toBe(true);
+    });
   });
 });

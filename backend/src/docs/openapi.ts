@@ -2,9 +2,12 @@ import { z } from 'zod';
 import { loginSchema, registerSchema } from '../schemas/auth.schema.js';
 import {
   dockerArchiveJobSchema,
+  executedJobsQuerySchema,
   JOB_LIMITS,
   jobBodySchemas,
+  listJobsQuerySchema,
   runCommandSchema,
+  statsQuerySchema,
 } from '../schemas/jobs.schema.js';
 
 /**
@@ -22,6 +25,36 @@ function bodyOf(schema: z.ZodType, change?: (json: Record<string, unknown>) => v
   delete json.$schema;
   change?.(json);
   return json;
+}
+
+/** What each query parameter of the lists and dashboards means. */
+const QUERY_HELP: Record<string, string> = {
+  q: 'Search in the name of the job, the start of its id and the machine that ran it',
+  status:
+    'A status, several separated by commas (`FAILED,TIMED_OUT`), or a group: `active` (pending, compiling, queued or running) or `errors` (compile failed, failed or timed out)',
+  kind: 'Only CUDA or only Docker jobs',
+  from: 'From this moment (included), e.g. `2026-12-01T00:00:00Z`',
+  to: 'Until this moment (not included)',
+  sort: 'Order of the list',
+  page: 'Page of the list, starting at 1',
+  limit: 'Jobs per page',
+  agent: 'Only the jobs of this machine',
+  days: 'Days of the daily charts, ending today',
+  tz: 'Time zone of the user (IANA, e.g. `Europe/Madrid`), so that each job falls on its day',
+};
+
+/** The query parameters of a route, generated from the Zod schema that validates them. */
+function queryOf(schema: z.ZodType) {
+  const { properties } = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as {
+    properties: Record<string, Record<string, unknown>>;
+  };
+  return Object.entries(properties).map(([name, property]) => ({
+    name,
+    in: 'query',
+    // Dates are read with new Date(), which JSON Schema cannot express
+    schema: Object.keys(property).length ? property : { type: 'string', format: 'date-time' },
+    description: QUERY_HELP[name],
+  }));
 }
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -42,6 +75,13 @@ const jobId = {
   required: true,
   schema: { type: 'string', format: 'uuid' },
   description: 'Id of the job',
+};
+
+/** Fields of a paged list. */
+const pageFields = {
+  total: { type: 'integer', description: 'Jobs that match the filters, in all the pages' },
+  page: { type: 'integer' },
+  limit: { type: 'integer' },
 };
 
 const STATUSES = [
@@ -216,8 +256,108 @@ export const openApiDocument = {
           jobs: { type: 'array', items: ref('Job') },
           counts: {
             type: 'object',
-            description: 'How many jobs of the user there are in each status',
+            description: 'How many jobs of the user there are in each status (without filters)',
             additionalProperties: { type: 'integer' },
+          },
+          ...pageFields,
+        },
+      },
+      ExecutedJobList: {
+        type: 'object',
+        properties: { jobs: { type: 'array', items: ref('ExecutedJob') }, ...pageFields },
+      },
+      ClientStats: {
+        type: 'object',
+        description:
+          'Dashboard of the user. Times in milliseconds; successRate in %, over the jobs that have ended',
+        properties: {
+          totals: {
+            type: 'object',
+            properties: {
+              jobs: { type: 'integer' },
+              completed: { type: 'integer' },
+              errors: { type: 'integer' },
+              inProgress: { type: 'integer' },
+              gpuMs: { type: 'integer', description: 'GPU time used, adding up every job' },
+              avgDurationMs: { type: ['integer', 'null'] },
+              successRate: { type: ['number', 'null'] },
+            },
+          },
+          byKind: {
+            type: 'object',
+            properties: { CUDA: { type: 'integer' }, DOCKER: { type: 'integer' } },
+          },
+          machines: {
+            type: 'array',
+            description: 'Machines that ran the jobs of the user, the most used first',
+            items: {
+              type: 'object',
+              properties: {
+                agentName: { type: 'string' },
+                jobs: { type: 'integer' },
+                gpuMs: { type: 'integer' },
+              },
+            },
+          },
+          byDay: {
+            type: 'array',
+            description: 'Jobs sent each day, by how they ended',
+            items: {
+              type: 'object',
+              properties: {
+                date: { type: 'string', format: 'date' },
+                completed: { type: 'integer' },
+                errors: { type: 'integer' },
+                other: { type: 'integer', description: 'Still in progress' },
+                gpuMs: { type: 'integer' },
+              },
+            },
+          },
+        },
+      },
+      ProviderStats: {
+        type: 'object',
+        description: 'Accumulated use of the GPUs of the machines. Times in milliseconds',
+        properties: {
+          totals: {
+            type: 'object',
+            properties: {
+              jobs: { type: 'integer', description: 'Jobs that ran on the machines' },
+              completed: { type: 'integer' },
+              errors: { type: 'integer' },
+              running: { type: 'integer' },
+              gpuMs: { type: 'integer', description: 'GPU time given, adding up every job' },
+              avgDurationMs: { type: ['integer', 'null'] },
+              successRate: { type: ['number', 'null'] },
+            },
+          },
+          gpus: {
+            type: 'array',
+            description: 'One row per GPU of each machine, the most used first',
+            items: {
+              type: 'object',
+              properties: {
+                agentName: { type: 'string' },
+                gpuName: { type: ['string', 'null'] },
+                jobs: { type: 'integer' },
+                completed: { type: 'integer' },
+                errors: { type: 'integer' },
+                gpuMs: { type: 'integer' },
+                lastJobAt: { type: ['string', 'null'], format: 'date-time' },
+              },
+            },
+          },
+          byDay: {
+            type: 'array',
+            description: 'Jobs started and GPU time each day',
+            items: {
+              type: 'object',
+              properties: {
+                date: { type: 'string', format: 'date' },
+                jobs: { type: 'integer' },
+                gpuMs: { type: 'integer' },
+              },
+            },
           },
         },
       },
@@ -326,22 +466,11 @@ export const openApiDocument = {
     '/api/jobs': {
       get: {
         tags: ['Jobs'],
-        summary: 'Jobs of the user, newest first (all jobs for administrators)',
+        summary:
+          'Jobs of the user, with search, filters, order and pages (all jobs for administrators)',
         operationId: 'listJobs',
         security: [{ session: [] }],
-        parameters: [
-          {
-            name: 'status',
-            in: 'query',
-            schema: { type: 'string', enum: STATUSES },
-            description: 'Only jobs in this status',
-          },
-          {
-            name: 'limit',
-            in: 'query',
-            schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
-          },
-        ],
+        parameters: queryOf(listJobsQuerySchema),
         responses: {
           200: {
             description: 'The jobs and how many there are of each status',
@@ -368,6 +497,20 @@ export const openApiDocument = {
           400: errors[400],
           401: errors[401],
           403: errors[403],
+        },
+      },
+    },
+    '/api/jobs/stats': {
+      get: {
+        tags: ['Jobs'],
+        summary: 'Dashboard of the user: totals, GPU time used and jobs per day',
+        operationId: 'getJobStats',
+        security: [{ session: [] }],
+        parameters: queryOf(statsQuerySchema),
+        responses: {
+          200: { description: 'The figures', content: json(ref('ClientStats')) },
+          400: errors[400],
+          401: errors[401],
         },
       },
     },
@@ -448,21 +591,30 @@ export const openApiDocument = {
     '/api/agents/jobs': {
       get: {
         tags: ['Providers'],
-        summary: 'Last jobs that ran on the machines, newest first',
+        summary: 'Jobs that ran on the machines, with search, filters, order and pages',
         operationId: 'listExecutedJobs',
         security: [{ session: [] }],
-        parameters: [
-          {
-            name: 'limit',
-            in: 'query',
-            schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
-          },
-        ],
+        parameters: queryOf(executedJobsQuerySchema),
         responses: {
           200: {
-            description: 'The jobs',
-            content: json({ type: 'array', items: ref('ExecutedJob') }),
+            description: 'One page of the jobs and how many match in total',
+            content: json(ref('ExecutedJobList')),
           },
+          400: errors[400],
+          401: errors[401],
+          403: errors[403],
+        },
+      },
+    },
+    '/api/agents/stats': {
+      get: {
+        tags: ['Providers'],
+        summary: 'Accumulated use of the GPUs of the machines, and jobs per day',
+        operationId: 'getProviderStats',
+        security: [{ session: [] }],
+        parameters: queryOf(statsQuerySchema),
+        responses: {
+          200: { description: 'The figures', content: json(ref('ProviderStats')) },
           400: errors[400],
           401: errors[401],
           403: errors[403],

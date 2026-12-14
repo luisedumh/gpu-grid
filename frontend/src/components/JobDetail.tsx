@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, FileCode2, Loader2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { FINAL_STATUSES, hasProgram, type ProjectFile } from '../api/jobs.ts';
+import { FINAL_STATUSES, hasProgram, type Job, type ProjectFile } from '../api/jobs.ts';
 import { useJob } from '../hooks/useJob.ts';
 import { formatDateTime, formatDuration } from '../lib/format.ts';
 import { JobStatusBadge } from './JobStatusBadge.tsx';
@@ -56,7 +56,9 @@ export function JobDetail({ jobId }: { jobId: string }) {
           <Info label="Duration" value={formatDuration(job.durationMs)} />
           <Info label="Exit code" value={job.exitCode ?? '—'} />
           <Info label="Submitted" value={formatDateTime(job.createdAt)} />
+          <Info label="Started" value={formatDateTime(job.startedAt)} />
           <Info label="Finished" value={formatDateTime(job.finishedAt)} />
+          <Info label="Waited" value={formatDuration(waitedMs(job))} />
           <Info label="Time limit" value={`${job.timeoutSeconds} s`} />
           <Info label="Attempts" value={job.attempts} />
           {job.agentName && (
@@ -191,4 +193,10 @@ function JobFiles({ files }: { files: ProjectFile[] }) {
 
 function Mono({ children }: { children: ReactNode }) {
   return <span className="font-mono text-xs break-all">{children}</span>;
+}
+
+/** Time from being sent until a GPU started it: compiling and waiting in the queue. */
+function waitedMs(job: Pick<Job, 'createdAt' | 'startedAt'>): number | null {
+  if (!job.startedAt) return null;
+  return Math.max(0, new Date(job.startedAt).getTime() - new Date(job.createdAt).getTime());
 }
